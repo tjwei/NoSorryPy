@@ -10,6 +10,7 @@ static PyObject*own_give(PyObject*o,int deep){ int kind=own_kind(o); if(OWN_COUN
     else if(kind==TUPLE){ i64 n=Py_SIZE(o); MADE(PyTuple_New(n)) for(i64 i=0;i<n;i++) GIVE(((PyTupleObject*)c)->ob_item[i],PyTuple_GET_ITEM(o,i)) }
     else if(kind==LIST&&own_plain(o)){ i64 n=Py_SIZE(o); MADE(PyList_New(n)) for(i64 i=0;i<n;i++) GIVE(((PyListObject*)c)->ob_item[i],((PyListObject*)o)->ob_item[i]) }
     else if(kind==LIST){ i64 n=Py_SIZE(o); Ro r=c_list_new(((NList*)o)->dt,n); if(r.e) return NULL; MADE(r.v) if(n) memcpy(((NList*)c)->data,((NList*)o)->data,(size_t)(n*own_size(o))); ((NList*)c)->n=n; }
+    else if(kind==DICT&&PyDict_CheckExact(o)){ NDict*s=(NDict*)o; MADE(PyDict_New()) for(i64 i=0;i<s->nent;i++) if(s->ent[i].h!=NDEAD){ PyObject*k=own_give(s->ent[i].k.o,deep+1),*v=k?own_give(s->ent[i].v.o,deep+1):NULL; int e=!v||PyDict_SetItem(c,k,v); Py_XDECREF(k); Py_XDECREF(v); if(e) goto bad; } }
     else if(kind==DICT){ NDict*s=(NDict*)o,*d; Ro r=n_dict_new(s->kt,s->vt); if(r.e) return NULL; MADE(r.v) d=(NDict*)c; if(!s->idx) return c; NEnt*e=PyMem_Calloc((size_t)s->cap,sizeof(NEnt)); int32_t*x=PyMem_Malloc((size_t)(s->mask+1)*4); if(!e||!x){ PyMem_Free(e); PyMem_Free(x); goto bad; }
         memcpy(x,s->idx,(size_t)(s->mask+1)*4); d->ent=e; d->idx=x; d->mask=s->mask; d->cap=s->cap; d->used=s->used;
         for(i64 i=0;i<s->nent;i++){ NEnt v=s->ent[i]; if(v.h!=NDEAD){ PyObject*k=NULL; if(s->kt=='O') GIVE(k,v.k.o) if(s->vt=='O'){ PyObject*w=own_give(v.v.o,deep+1); if(!w){ Py_XDECREF(k); goto bad; } v.v.o=w; } if(k) v.k.o=k; } e[i]=v; d->nent=i+1; } }

@@ -28,15 +28,15 @@ MODULE = "<module>"
 # runtime functions on own lists, strings and objects that have a twin which needs no GIL (rt_own.c, rt_text.c)
 TWINS = {"list_new": "o_list_new", "list_repeat": "o_list_repeat", "list_grow": "o_list_grow", "pop": "o_pop", "extend": "o_extend", "new": "o_new", "tuple": "o_tuple",
          **{x: "o_" + x for x in ("dict_new", "dict_clear", "dict_copy", "dict_update", "nd_find", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_new", "set_add", "set_has", "set_del", "set_next", "set_len",
-                                  "pd_key", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool",
+                                  "pd_key", "pd_get", "pd_set", "pd_next", "pd_val", "dict_keys", "set_copy", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool",
                                   "chr", "char", "str_int", "str_float", "str_obj", "repr", "str_cat", "str_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord", "slice", "binop", "format", "list_del", "list_insert",
                                   "list_find", "list_count", "sort", "to_list", "reverse", "concat")},
          "str_eq": "str_eq", "find_int": "find_int", "find_float": "find_float"}      # (these three need none as they are)
 PLACES = {"place", "vacant", "fresh"}                # objects on the stack (stack.py)
 LOOKS = {"cget", "nfind", "eat", "ecount", "elive", "ekey", "eget", "tget", "lget", "llen", "lcap", "fget", "isnull", "copy", "same", "chkty", "typeis", "select", "index", "raiseif"}
 SETS = {"lset", "lsetlen", "fset", "eset"}
-GROWS = {"list_grow", "pop", "extend", "dict_clear", "dict_update", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_add", "set_del", "list_del", "list_insert", "sort", "reverse"}              # of TWINS: change their first operand
-FINDS = {"nd_find", "set_has", "set_next", "set_len", "pd_key", "unbox_int", "unbox_float", "unbox_bool",
+GROWS = {"list_grow", "pop", "extend", "dict_clear", "dict_update", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_add", "set_del", "pd_set", "list_del", "list_insert", "sort", "reverse"}              # of TWINS: change their first operand
+FINDS = {"nd_find", "pd_get", "pd_next", "pd_val", "dict_keys", "set_has", "set_next", "set_len", "pd_key", "unbox_int", "unbox_float", "unbox_bool",
          "str_eq", "str_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord", "list_find", "list_count", "find_int", "find_float"}      # of TWINS: only read
 VIEWS = {"blen", "bget", "bslice"}                   # of buffers
 SPEC = re.compile(r"([^{}]?[<>^=])?[-+ ]?0?[0-9]{0,6},?(\.[0-9]{1,2})?[dxXbofFe%s]?")      # what o_format knows
@@ -63,7 +63,7 @@ def own_type(t, classes, seen=()):
     if ir.head(t) == "set" and type(t) is tuple:
         return data(t[1])
     if ir.head(t) == "dict" and type(t) is tuple:
-        return data(t[1]) and ir.dict_kinds(t) != "OO" and (t[2] in NUMBERS or own_type(t[2], classes, seen))
+        return data(t[1]) and (t[2] in NUMBERS or own_type(t[2], classes, seen))
     if ir.head(t) == "obj" and type(t) is tuple and t[1] != MODULE and t[1] in classes and t[1] not in seen:
         return all("__del__" not in c.methods and all(u in NUMBERS or own_type(u, classes, (*seen, t[1])) for _, u in c.fields.values())
                    for x in classes[t[1]].below() for c in x.mro())
@@ -108,7 +108,11 @@ class Given:
 
     def step(self, n, i):
         o, m, d = i.op, i.mode, i.dst
-        x = next(filter(None, (self.of(n, a) for a in (i.args[:1] if o == "rt" and m == "nd_find" else i.args))), None)      # (an entry is part of the dict, not of the key)
+        x = next(filter(None, (self.of(n, a) for a in (i.args[:1] if o == "rt" and m in ("nd_find", "pd_get") else i.args))), None)      # (an entry is part of the dict, not of the key)
+        if o == "rt" and m == "pd_next" and x:
+            self.at.setdefault((n, "$value"), x)
+        elif o == "rt" and m == "pd_val":            # (what the last pd_next has found: in this function, perhaps in another dict)
+            x = self.at.get((n, "$value"))
         if o == "call":
             f = self.funcs.get(m)
             if f is None:

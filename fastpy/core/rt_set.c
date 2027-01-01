@@ -42,5 +42,12 @@ static Ri n_fs_least(PyObject*o,i64 max){ u64 x; if(fs_mask(o,&x)&&x) return (Ri
     PySetObject*s=PSET(o); if(IS_LATER(o)||!s->used){ PyErr_SetString(PyExc_ValueError,max?"max() iterable argument is empty":"min() iterable argument is empty"); return BAD(Ri); }
     i64 best=0; int any=0; for(Py_ssize_t i=0;i<=s->mask;i++){ PyObject*k=s->table[i].key; if(!k||s->table[i].hash==-1) continue; Ri v=c_unbox_int(k); if(v.e) return v; if(!any||(max?v.v>best:v.v<best)) best=v.v; any=1; } return (Ri){0,best}; }
 static i64 n_fs_next(PyObject*o,i64 i){ n_fs_fill(o); return n_set_next(o,i); }
-static Ro n_frozen_new(PyObject*it){ return it&&PyFrozenSet_CheckExact(it)?(Ro){0,Py_NewRef(it)}:ro(PyFrozenSet_New(it)); }
-static Ro n_set_copy(PyObject*it){ return ro(PySet_New(it)); }
+/* A set of the keys of a dict with native storage: room for all of them at once, as Python makes it for a dict, and as they are all different each goes to the first free place (Objects/setobject.c, set_update_dict, set_insert_clean) */
+static void keys_place(setentry*to,u64 mask,PyObject*k,Py_hash_t h){ u64 p=(u64)h,i=p&mask; for(;;){ setentry*t=&to[i]; int n=i+9<=mask?9:0; do{ if(!t->key){ t->key=k; t->hash=h; return; } t++; }while(n--); p>>=5; i=(i*5+1+p)&mask; } }
+static Ro set_of_keys(NDict*d,int frozen){ PyObject*o=frozen?PyFrozenSet_New(NULL):PySet_New(NULL); if(!o) return BAD(Ro); PySetObject*s=PSET(o); i64 n=8;
+    if(d->used*5>=7*3){ while(n<=d->used*2) n<<=1; setentry*t=PyMem_Calloc((size_t)n,sizeof(setentry)); if(!t){ Py_DECREF(o); PyErr_NoMemory(); return BAD(Ro); } s->table=t; s->mask=n-1; }
+    for(i64 i=0;i<d->nent;i++) if(d->ent[i].h!=NDEAD){ PyObject*k=d->kt=='O'?Py_NewRef(d->ent[i].k.o):box_i64(d->ent[i].k.i); Py_hash_t h=k?PyObject_Hash(k):-1; if(h==-1){ Py_XDECREF(k); Py_DECREF(o); return BAD(Ro); } keys_place(s->table,(u64)s->mask,k,h); s->fill++; s->used++; }
+    return (Ro){0,o}; }
+#define KEYS(it) (!PyDict_CheckExact(it)&&!PyAnySet_Check(it))
+static Ro n_frozen_new(PyObject*it){ if(it&&KEYS(it)) return set_of_keys((NDict*)it,1);  return it&&PyFrozenSet_CheckExact(it)?(Ro){0,Py_NewRef(it)}:ro(PyFrozenSet_New(it)); }
+static Ro n_set_copy(PyObject*it){ if(KEYS(it)) return set_of_keys((NDict*)it,0); return ro(PySet_New(it)); }

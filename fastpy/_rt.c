@@ -154,7 +154,8 @@ static int nd_rehash(NDict*d,Py_ssize_t cap){ /* compacts entries, resizes to ca
     memset(idx,0xff,(size_t)sz*4); u64 mask=(u64)sz-1; Py_ssize_t m=0;
     for(Py_ssize_t i=0;i<d->nent;i++) if(d->ent[i].h!=NDEAD){ ent[m]=d->ent[i]; u64 j=ent[m].h&mask; while(idx[j]>=0) j=(j+1)&mask; idx[j]=(int32_t)m++; }
     PyMem_Free(d->idx);PyMem_Free(d->ent); d->idx=idx;d->ent=ent;d->nent=m;d->cap=cap;d->mask=mask; return 0; }
-static int nd_grow(NDict*d){ return nd_rehash(d,d->used<4?8:d->used*2); }
+/* as large as Python's (Objects/dictobject.c, GROWTH_RATE, USABLE_FRACTION): a loop over a dict that takes out keys and puts in others sees from this which one is next */
+static int nd_grow(NDict*d){ Py_ssize_t z=8; while(z<3*d->used) z<<=1; return nd_rehash(d,z*2/3); }
 static NEnt*nd_find_o(NDict*d,PyObject*k,u64*ph,int*err){ *err=0; Py_hash_t h0=PyObject_Hash(k); if(h0==-1){*err=1;return NULL;} u64 h=(u64)h0*0x9E3779B97F4A7C15ULL; h=(h^(h>>32))&0x7fffffffffffffffULL; *ph=h; if(!d->idx) return NULL;
  again:; u64 i=h&d->mask; for(;;){ int32_t e=d->idx[i]; if(e==-1) return NULL; if(e>=0&&d->ent[e].h==h){ PyObject*q=d->ent[e].k.o; if(q==k) return &d->ent[e]; NEnt*b=d->ent; Py_INCREF(q); int r=PyObject_RichCompareBool(q,k,Py_EQ); Py_DECREF(q); if(r<0){*err=1;return NULL;} if(d->ent!=b) goto again; if(r) return &d->ent[e]; } i=(i+1)&d->mask; } }
 static int c_in(char t,PyObject*o,cell*c){ if(t=='O'){c->o=Py_NewRef(o);return 0;} if(t=='d') c->d=PyFloat_AsDouble(o); else if(t=='u') c->u=unbox_u64(o); else if(t=='?'){ int b=unbox_bool(o); if(b==2) return -1; c->i=b; return 0; } else c->i=unbox_i64(o); return PyErr_Occurred()?-1:0; }

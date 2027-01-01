@@ -48,10 +48,23 @@ def function(r, name, known):
         return r.choice(["'a'", "'b'", "' '", "','", "'ab'", "'中'", "s[:1]", f"str({atom()} % 9)"])
 
     def write():
+        if r.random() < .3:                          # dicts with strings or lists as values
+            return grouped()
         return r.choice([f"if len(s) < 99: s += {word()}", f"if len(s) < 99: s += {word()}", f"s = ({word()} + {word()})[:80]", f"s = {word()}", "ws = s.split()", f"ws = s.split({short()})", f"ws.append({word()})", f"if len(ws) < 50: ws.append({word()})", "ws.sort()", "ws.sort(reverse=True)", "ws = sorted(ws)", "ws.reverse()",
                          f"ws = ws[{at(3)}:]", f"ws[{at(3)}] = {word()}", f"ws.insert({at(3)}, {word()})", "ws = s.splitlines()", f"del ws[{at(3)}]", f"ds[{word()}] = {atom()}", f"ds[{word()}] = ds.get({word()}, 0) + 1", f"for w_ in ws: ds[w_] = ds.get(w_, 0) + 1", f"for w_ in ws: ss.add(w_)",
                          f"ss.add({word()})", f"ss.discard({word()})", f"del ds[{word()}]", "for c_ in s: y = (y * 31 + ord(c_)) % 1000003", "for c_ in s: ss.add(c_)", "for c_ in s:\n" + " " * 60 + "if c_.isalpha() or c_ == '1': y ^= 5", *(["ws = t.split()", "ws = gw[:]", "s = t", "if len(ws) < 50: ws.extend(gw)", "ws = sorted(gw)", "s = gw[0]"] if given else []),
                          *(["gw.append(s)", "gw.sort()", f"gw[0] = {word()}"] if writes else [])])
+
+    def grouped():
+        k = lambda: r.choice([word(), word(), short(), "s[:2]", f"str({atom()} % 30)"])
+        pad = "\n" + " " * 60
+        return r.choice([f"dw[{k()}] = {word()}", f"dw[{k()}] = {word()}", f"s = dw.get({k()}, 'none')[:80]", f"if {(z := short())} in dw: del dw[{z}]", f"s = dw.setdefault({k()}, {word()})[:80]", "dw = dw.copy()", "ss = set(dw)", "ss = set(ss)", "ss = set(ws)", "ss = set(ds)",
+                         "for k_, w_ in dw.items(): y = (y * 31 + len(k_) * 7 + len(w_)) % 1000003", "for k_ in dw: y = (y * 31 + len(dw[k_])) % 1000003", f"for t_ in range({r.randrange(60)}): dw[str(t_ * 7 % {r.choice([5, 30, 100])})] = s[:3]", f"for t_ in range({r.randrange(60)}): dw.pop(str(t_), '')",
+                         f"for k_ in dw:{pad}if k_ == {short()}:{pad}    del dw[k_]{pad}    dw[{k()}] = 'new'{pad}y = (y * 31 + len(k_)) % 1000003", "dw.clear()", f"dq[x % 5, {at(3)}] = {word()}", "y ^= len(dq)", f"s = dq.get(({atom()}, 1), s)", "ws = list(dw)", "ws = sorted(dw)[:40]", "ws = [w_[:5] for w_ in dw.values()][:40]",
+                         *([f"dg.setdefault({k()}, []).append({atom()})", f"dg.setdefault({k()}, []).append({atom()})", f"dg[{k()}] = p", f"dg[{k()}] = [{atom()}]", f"if {(z := short())} in dg: dg[{z}].append(7)", "for k_, l_ in dg.items(): y = (y * 31 + len(k_) + total(l_)) % 1000003", "for l_ in dg.values(): l_.append(1)",
+                            f"for t_ in range({r.randrange(60)}): dg.setdefault(str(t_ * 3 % {r.choice([5, 30, 100])}), []).append(t_)", f"p = [*dg.get({k()}, p), 1, 2, 3, 4]"] if own else []),
+                         *(["for k_, l_ in gg.items(): y = (y * 31 + len(k_) + total(l_)) % 1000003", f"y = total(gg.get({k()}, g))", f"ss = set(gg)", f"if {(z := short())} in gg: y ^= gg[{z}][0]", "y ^= len(gg)", "s = sorted(gg)[0]"] if given else []),
+                         *([f"gg['a'].append({atom()})", f"gg.setdefault({k()}, []).append(3)", "for l_ in gg.values(): l_.append(1)", "gg['b'] = [1, 2]"] if writes else []), *([f"dg[{k()}] = g", f"dg[{k()}] = gg['a']"] if own and given and holds else [])])
 
     def read():
         return r.choice(["len(s)", f"s.find({short()})", f"s.rfind({short()})", f"s.count({short()})", f"ord(s[{at(4)}])", "int(s)", f"int({word()})", f"int({short()} in s)", f"int(s < {word()})", f"int({word()} == s)", f"ds.get({word()}, -1)", "len(ds)", "len(ss)", "len(ws)", f"int({short()} in ws)", f"int({word()} in ss)",
@@ -140,10 +153,10 @@ def function(r, name, known):
             else:
                 out.append(f"{pad}if {test()}: return {{}}")
         return out
-    kind = r.choice(["int", "int", "float", "bool", "None", *(["str", "str", "list[str]", "dict[str, int]", "tuple[int, str]", "set[str]"] if texts else []), *(["list[int]", "list[list[int]]"] if own else []), *(["dict[int, int]", "set[int]", "list[tuple[int, int]]"] if tables else []),
+    kind = r.choice(["int", "int", "float", "bool", "None", *(["str", "str", "list[str]", "dict[str, int]", "tuple[int, str]", "set[str]", "dict[str, str]"] if texts else []), *(["dict[str, list[int]]", "dict[str, list[int]]"] if texts and own else []), *(["list[int]", "list[list[int]]"] if own else []), *(["dict[int, int]", "set[int]", "list[tuple[int, int]]"] if tables else []),
                      *(["list[int]"] if given else [])])
     pick = lambda *a: lambda: r.choice(a)
-    give = {"int": whole, "float": real, "bool": test, "None": lambda: "", "str": word if texts else None, "list[str]": pick("ws", "ws", "s.split()", "sorted(ws)", *(["gw"] if given else [])), "dict[str, int]": pick("ds"), "set[str]": pick("ss"), "tuple[int, str]": lambda: f"({atom()}, {word()})",
+    give = {"int": whole, "float": real, "bool": test, "None": lambda: "", "str": word if texts else None, "list[str]": pick("ws", "ws", "s.split()", "sorted(ws)", *(["gw"] if given else [])), "dict[str, int]": pick("ds"), "dict[str, str]": pick("dw"), "dict[str, list[int]]": pick("dg"), "set[str]": pick("ss"), "tuple[int, str]": lambda: f"({atom()}, {word()})",
             "list[int]": pick(*(["p", "q", "o.w"] if own else []), *(["g", "h[0]", "g[1:]"] if given else [])), "list[list[int]]": pick("m", "m", "[p, q, p]"), "dict[int, int]": pick("dd", *(["gd"] if given else [])), "set[int]": pick("st"), "list[tuple[int, int]]": pick("lt")}[kind]
     body = ["    x = a", "    y = 1", "    v = u", f"    for i0 in range({r.randrange(1, 15)}):"]
     if own:
@@ -162,15 +175,16 @@ def function(r, name, known):
         body[3:3] = ["    dd: dict[int, int] = { }", "    dt: dict[tuple[int, int], int] = { }", "    st: set[int] = set()", "    sp: set[tuple[int, int]] = set()", "    lt = [(a, b), (1, 2), (b, b)]", *work(),
                      *(["    dl: dict[int, list[int]] = {1: [2]}", "    fd: dict[float, int] = { }"] if own else [])]
     if texts:
-        body[3:3] = [f"    s = {repr(r.choice(TEXTS)) if r.random() < .7 else "f'{a}, {b} ab'"}", "    ws: list[str] = [str(a), 'b', 'a']", "    ds: dict[str, int] = { }", "    ss: set[str] = set()"]
-        body[7:7] = [f"    for j0 in range({r.choice([1, 3, 20])}):", *(f"        {write()}" for _ in range(r.randrange(1, 5)))] if r.random() < .6 else []
+        was = len(body)
+        body[3:3] = [f"    s = {repr(r.choice(TEXTS)) if r.random() < .7 else "f'{a}, {b} ab'"}", "    ws: list[str] = [str(a), 'b', 'a']", "    ds: dict[str, int] = { }", "    ss: set[str] = set()", "    dw: dict[str, str] = {'k': 'v'}", "    dq: dict[tuple[int, int], str] = { }", *(["    dg: dict[str, list[int]] = {'a': [1]}"] if own else [])]
+        body[3 + len(body) - was:3 + len(body) - was] = [f"    for j0 in range({r.choice([1, 3, 20])}):", *(f"        {write()}" for _ in range(r.randrange(1, 5)))] if r.random() < .6 else []
     if given and not own:
         body[3:3] = ["    r = h[0]", *(["    n = [h[0], c.w]"] if holds else [])]
     depth[0] = 1
     body += block(1, "        ")
     depth[0] = 0
     body += block(0, "    ") + [f"    return z_ ^ ({give()})" if tables and kind == "int" else f"    return z_ * 0.5 + {give()}" if tables and kind == "float" else f"    return {give()}"]
-    return "\n".join([f"@native\ndef {name}({"g: list[int], h: list[list[int]], c: Box, gd: dict[int, int], gs: set[int], t: str, gw: list[str], " if given else ""}a: int, b: int, u: float) -> {kind}:", *(x.replace("{}", give()) for x in body)]) + "\n", kind, given
+    return "\n".join([f"@native\ndef {name}({"g: list[int], h: list[list[int]], c: Box, gd: dict[int, int], gs: set[int], t: str, gw: list[str], gg: dict[str, list[int]], " if given else ""}a: int, b: int, u: float) -> {kind}:", *(x.replace("{}", give()) for x in body)]) + "\n", kind, given
 
 
 def program(r):
@@ -265,13 +279,13 @@ def outcome(f, a, box, native=False):
         made = (lambda xs: setattr(b := box(0), "w", xs) or b.w) if w & 1 or native else lambda xs: xs       # (in a program that is compiled: a list of native numbers)
         g = c.w if same & 1 else made([v, 2, w, 5] + [7] * (w & 3))
         row = g if same & 2 else made([w, v])
-        things = [g, [row, row if same & 4 else made([3, v, w])], c, {k * v % 11: w + k for k in range(w % 9)}, {k * w for k in range(w % 13)} - {w * 2}, TEXTS[w % len(TEXTS)], (TEXTS[w % 7:] + [str(w)])[:w % 5]]
+        things = [g, [row, row if same & 4 else made([3, v, w])], c, {k * v % 11: w + k for k in range(w % 9)}, {k * w for k in range(w % 13)} - {w * 2}, TEXTS[w % len(TEXTS)], (TEXTS[w % 7:] + [str(w)])[:w % 5], {'a': g if same & 4 else made([w, 1]), 'b': made([v]), **{str(k * w): made([k]) for k in range(w % 7)}}]
     try:
         x = f(*things, *a[:3])
         x = "dict" if kind_is_dict(x) else "list" if hasattr(x, "append") else type(x).__name__, (repr([*x]) if isinstance(x, set) or hasattr(x, "append") else repr([*x.items()]) if kind_is_dict(x) else repr(x)) + ("" if isinstance(x, (int, float, type(None))) else str([x is y for y in things]))
     except Exception as e:
         x = "raised", type(e).__name__, str(e)
-    return *x, repr([list(things[0]), [list(y) for y in things[1]], things[2].v, list(things[2].w), things[3], [*things[4]], [*things[6]]] if things else 0)
+    return *x, repr([list(things[0]), [list(y) for y in things[1]], things[2].v, list(things[2].w), things[3], [*things[4]], [*things[6]], [(k, list(y)) for k, y in things[7].items()]] if things else 0)
 
 
 def main(first, many):

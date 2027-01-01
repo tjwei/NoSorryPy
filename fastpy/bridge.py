@@ -22,16 +22,17 @@ PURE = {"get", "items", "keys", "values", "index", "count", "copy"}
 READERS = {len, sum, min, max, any, all, sorted, enumerate, zip, reversed, list, tuple, set, str, repr, print}
 
 
+ITEM = {"nlist": 2, "list": 1, "ndict": 4, "dict": 2}      # where the type of a list or dict has that of its items or values
+KEYED = {len, sum, min, max, any, all, sorted, enumerate, zip, reversed, list, tuple, set, frozenset}      # those of them that only see the keys of a dict
+
+
 def has_tuple(t):
-    return t[0] == "tuple" or t[0] == "list" and has_tuple(t[1])
+    return t[0] == "tuple" or t[0] == "list" and has_tuple(t[1]) or t[0] == "dict" and t[2] is not None and (has_tuple(t[2]) and any(depth(x) for x in t[2][1:] if x) if t[2][0] == "tuple" else has_tuple(t[2]))
 
 
 def depth(t):
-    if t[0] == "nlist":
-        return 1 + depth(t[2])
-    if t[0] == "list":
-        return 1 + depth(t[1])
-    return 1 + depth(t[4]) if t[0] == "ndict" else 0
+    """How many containers there are in each other"""
+    return 1 + depth(t[ITEM[t[0]]]) if t and t[0] in ITEM else 0
 
 
 def bare(t):
@@ -46,8 +47,13 @@ class _Escape(Exception):
 class Uses:
     """Follows every use of a container parameter. Raises _Escape, or records whether it is mutated."""
 
-    def __init__(self, info, fns, seen):
+    def __init__(self, info, fns, seen, t):
+        """t: the type of the parameter"""
         self.info, self.fns, self.seen = info, fns, seen
+        self.types = {}                              # {depth: type of the containers there}
+        while depth(t):
+            self.types[depth(t)] = t
+            t = t[ITEM[t[0]]]
         self.mutated, self.names = False, set()
         node = info.saved
         self.parent = {id(c): p for p in ast.walk(node) for c in ast.iter_child_nodes(p)}
@@ -81,6 +87,26 @@ class Uses:
                 return
         self.bind(t, d)
 
+    def is_dict(self, d):
+        return d in self.types and self.types[d][0] in ("dict", "ndict")
+
+    def method(self, p, d):
+        """x.p(...), where x is a dict with containers as values"""
+        call = self.parent[id(p)]
+        out = self.parent[id(call)]
+        self.mutated |= p.attr not in PURE
+        if p.attr in ("keys", "clear"):
+            return
+        if p.attr in ("items", "values") and isinstance(out, (ast.For, ast.comprehension)) and out.iter is call:
+            t = out.target
+            if p.attr == "values":
+                return self.bind(t, d - 1)
+            if isinstance(t, ast.Tuple) and len(t.elts) == 2:
+                return self.bind(t.elts[1], d - 1)
+        if p.attr in ("get", "pop", "setdefault") and all(isinstance(a, (ast.List, ast.Dict, ast.Constant)) and (d == 2 or not any(isinstance(n, ast.Name) for n in ast.walk(a))) for a in call.args[1:]):      # (a default that is new, and holds none of the containers)
+            return self.use(call, d - 1) if not isinstance(out, ast.Expr) else None
+        raise _Escape
+
     def use(self, e, d):
         p = self.parent[id(e)]
         if isinstance(p, ast.Subscript) and p.value is e:
@@ -108,13 +134,15 @@ class Uses:
                 raise _Escape
             self.store(q.targets[0].elts[next(i for i, x in enumerate(p.elts) if x is e)], d)
         elif isinstance(p, (ast.For, ast.comprehension)) and p.iter is e:
-            if d > 1:
+            if d > 1 and not self.is_dict(d):
                 self.bind(p.target, d - 1)
         elif isinstance(p, (ast.Compare, ast.UnaryOp)) or isinstance(p, (ast.If, ast.While, ast.IfExp, ast.Assert)) and p.test is e:
             pass
         elif isinstance(p, ast.Return):
             if d != self.top:
                 raise _Escape
+        elif isinstance(p, ast.Attribute) and isinstance(self.parent[id(p)], ast.Call) and d > 1 and self.is_dict(d):
+            self.method(p, d)
         elif isinstance(p, ast.Attribute) and isinstance(self.parent[id(p)], ast.Call):
             if d > 1 and p.attr not in ("index", "count"):
                 raise _Escape
@@ -125,30 +153,33 @@ class Uses:
             i = next(i for i, x in enumerate(p.caps + p.args) if x is e)
             if p.info.lazy and not isinstance(self.parent[id(p)], (ast.Call, ast.For)):      # may outlive this call
                 raise _Escape
-            self.mutated |= mutates(p.info, all_args(p.info.saved)[i].arg, d, self.fns, self.seen)
+            self.mutated |= mutates(p.info, all_args(p.info.saved)[i].arg, self.types[d], self.fns, self.seen)
+        elif self.is_dict(d) and isinstance(p, ast.Starred) and isinstance(self.parent[id(p)], (ast.List, ast.Tuple, ast.Set)):
+            pass                                         # (its keys)
         elif d == 1 and (isinstance(p, ast.BinOp) or isinstance(p, ast.AugAssign) and p.value is e or isinstance(p, ast.Starred) and isinstance(self.parent[id(p)], (ast.List, ast.Tuple, ast.Set))):
             pass                                         # makes a new object out of the elements
         elif isinstance(p, ast.Call) and isinstance(p.func, ast.Name) and p.func.id not in self.stored | self.args and any(x is e for x in p.args):
             f = self.info.fn.__globals__.get(p.func.id, getattr(builtins, p.func.id, None))
             callee = self.fns.get(f) if type(f) is type(self.info.jf) else None
             if callee is None:
-                if not (f is len or d == 1 and any(f is r for r in READERS)):
+                if not (f is len or d == 1 and any(f is r for r in READERS) or self.is_dict(d) and any(f is r for r in KEYED)):
                     raise _Escape
                 return
             if callee.saved is None or p.keywords:
                 raise _Escape
             i = next(i for i, x in enumerate(p.args) if x is e)
-            self.mutated |= mutates(callee, all_args(callee.saved)[i].arg, d, self.fns, self.seen)
+            self.mutated |= mutates(callee, all_args(callee.saved)[i].arg, self.types[d], self.fns, self.seen)
         else:
             raise _Escape
 
 
-def mutates(info, param, d, fns, seen):
-    key = (info, param)
+def mutates(info, param, t, fns, seen):
+    """Does the function change the container of type t that it gets as param, or one in it?"""
+    key, d = (info, param), depth(t)
     if key in seen:
         return False
     seen.add(key)
-    u = Uses(info, fns, seen)
+    u = Uses(info, fns, seen, t)
     u.top = d
     u.name(param, d)
     if param in u.stored and d > 1:                  # `if xs is None: xs = []` is fine
@@ -205,7 +236,11 @@ def to_native(v, t, rt, memo, loose=False):
 
 
 def to_ordinary(x, back):                            # (not inside copy_back: a function that knows itself would keep everything alive until the next collection)
-    return back.get(id(x), x if "nlist" not in type(x).__name__ and type(x) is not list else [to_ordinary(y, back) for y in x])
+    if id(x) in back:
+        return back[id(x)]
+    if "ndict" in type(x).__name__ or type(x) is dict:
+        return {k: to_ordinary(v, back) for k, v in x.items()}
+    return x if "nlist" not in type(x).__name__ and type(x) is not list else [to_ordinary(y, back) for y in x]
 
 
 def copy_back(memo):
@@ -214,7 +249,7 @@ def copy_back(memo):
         if o is n:
             continue
         if type(o) is dict:
-            items = list(n.items())
+            items = [(k, to_ordinary(v, back)) for k, v in n.items()]
             o.clear()
             o.update(items)
         elif type(o) is array.array:
@@ -252,7 +287,7 @@ class Bridge:
                     t = bare(t)
                     if has_tuple(t):
                         raise _Escape
-                    self.mutates |= mutates(info, n, depth(t), fns, set())
+                    self.mutates |= mutates(info, n, t, fns, set())
         except _Escape:
             self.on = False
 

@@ -2158,6 +2158,14 @@ class Lower:
         plain = dict_kinds(t) == "OO"
         self.store(k, ZERO)
         self.store(n, self.emit("llen", [d], INT))
+        left = self.local(INT, "left")
+        self.store(left, self.load(n))
+
+        def expected():
+            """An item was found.  Are there more than there were at first?"""
+            m = self.load(left)
+            self.raiseif(self.emit("icmp", [m, ZERO], BOOL, "le"), "RuntimeError", "dictionary keys changed during iteration")
+            self.store(left, self.emit("isub", [m, I(1)], INT, "nowrap"))
 
         def step(end):
             if not plain:
@@ -2170,6 +2178,7 @@ class Lower:
                 self.store(k, p)
                 more(self.emit("icmp", [p, ZERO], BOOL, "ge"), end)
                 key, val = self.rt("pd_key"), self.rt("pd_val")
+                expected()
             else:
                 i = self.load(k)
                 more(self.emit("icmp", [i, self.emit("ecount", [d], INT)], BOOL, "lt"), end)
@@ -2178,6 +2187,7 @@ class Lower:
                 live = self.block("live")
                 self.cbr(self.emit("elive", [e], BOOL), live, skip)
                 self.cur = live
+                expected()
                 key = self.emit("ekey", [e], INT if t[1] == INT else OBJ) if what != "values" else None
                 val = self.emit("eget", [e], stored(t[2])) if what != "keys" else None
             key = key if what == "values" or key.ty == t[1] else self.unbox(key, t[1])
@@ -4049,6 +4059,8 @@ class Lower:
             a = [self.gather(e.args[0], ("list", ANY))]
         elif spec == "S" and id(e.args[0]) in self.m.loose_joins:
             a = [self.sequence(e.args[0], ("list", ANY))]
+        elif spec == "*" and is_set(t) and (o := self.table(e.args[0])) is not None:
+            a = [o]
         elif spec in ("S", "*"):
             a = [self.sequence(e.args[0], ("list", STR) if spec == "S" else ("list", t[1]))]
         else:
@@ -4526,10 +4538,23 @@ class Lower:
     def b_frozenset(self, e):
         return self.b_set(e, "frozen_new", "frozen_new")
 
+    def table(self, e, keys=True):
+        """The set or dict e for a function of Python that makes a set of it, or None if e is something else.  (Python copies a set as it is, and for a dict makes room for all
+        keys at once: both give another order than adding them one after the other.)"""
+        if self.shape_of_loop(e) is not None:
+            return None
+        t = self.plain(self.ty(e))
+        if is_set(t):
+            return self.present(self.expr(e))
+        if head(t) != "dict":
+            return None
+        d = self.present(self.expr(e))
+        return self.make("dict_keys", d, ty=("set", t[1])) if keys else d      # (said to be a set, as whoever gets it only looks at the keys)
+
     def b_set(self, e, new="set_new", of="set_copy"):
         ty = self.ty(e)
-        if e.args and self.shape_of_loop(e.args[0]) is None and is_set(self.plain(self.ty(e.args[0]))):      # (Python copies a set as it is, which gives another order than adding its items)
-            return self.make(of, self.present(self.expr(e.args[0])), ty=ty)
+        if e.args and (o := self.table(e.args[0], False)) is not None:
+            return self.make(of, o, ty=ty)
         s = self.make(new, Const(None, OBJ), ty=ty)
         if e.args:
             out = self.local(ty, "s", True)

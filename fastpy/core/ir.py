@@ -330,7 +330,7 @@ RT = {
     "arr_make": ([OBJ, OBJ, OBJ], OBJ, True),        # array(typecode, list of numbers)
     "tuple_of": ([OBJ], OBJ, True),                  # of a list[int]
     "sort": ([OBJ, INT], NONE, True), "to_list": ([OBJ, INT], OBJ, True), "reverse": ([OBJ], NONE, True),
-    "plain": ([OBJ, CSTR], BOOL, False), "dict_new": ([INT, INT], OBJ, True), "dict_clear": ([OBJ], NONE, True), "dict_copy": ([OBJ], OBJ, True), "dict_update": ([OBJ, OBJ], NONE, True),
+    "plain": ([OBJ, CSTR], BOOL, False), "dict_new": ([INT, INT], OBJ, True), "dict_clear": ([OBJ], NONE, True), "dict_copy": ([OBJ], OBJ, True), "dict_keys": ([OBJ], OBJ, True), "dict_update": ([OBJ, OBJ], NONE, True),
     "nd_find": ([OBJ, OBJ], ENT, True), "nd_add_i": ([OBJ, INT], ENT, True), "nd_add": ([OBJ, OBJ], ENT, True),   # nd_add: for a key that is not there; the caller stores the value
     "nd_del_i": ([OBJ, INT], NONE, True), "dict_del": ([OBJ, OBJ], NONE, True),
     "pd_get": ([OBJ, OBJ], OBJ, True),               # borrowed, or null
@@ -380,7 +380,7 @@ VRT = {
 QUIET = {"pow_i": "q_pow_i", "pow_f": "q_pow_f", "shl": "q_shl", "truediv": "q_truediv", "f2i": "q_f2i", "math": "q_math"}
 RT.update({q: RT[n] for n, q in QUIET.items()})
 for _n in ("dict_new", "dict_clear", "dict_copy", "dict_update", "nd_find", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_new", "set_add", "set_has", "set_del", "set_next", "set_len",
-           "pd_key", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool",
+           "pd_key", "pd_get", "pd_set", "pd_next", "pd_val", "dict_keys", "set_copy", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool",
            "chr", "char", "str_int", "str_float", "str_obj", "repr", "str_cat", "str_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord", "slice", "binop", "format", "list_del", "list_insert", "list_find", "list_count", "sort", "to_list", "reverse"):
     RT["o_" + _n] = RT[_n]                           # rt_own.c, rt_text.c
 # methods of str there: f(n, array of the string and the arguments)

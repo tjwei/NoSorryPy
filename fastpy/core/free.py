@@ -14,7 +14,7 @@ from .parallel import Quiet
 SITES = 4096                                         # (rt_par.c)
 
 
-HEAVY = {"sort", "to_list", "slice", "extend", "list_repeat", "binop", "list_find", "list_count", "find_int", "find_float", "dict_copy", "dict_update"}
+HEAVY = {"sort", "to_list", "slice", "extend", "list_repeat", "binop", "list_find", "list_count", "find_int", "find_float", "dict_copy", "dict_update", "set_copy"}
 
 
 def long(f):

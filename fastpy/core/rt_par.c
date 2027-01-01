@@ -114,10 +114,13 @@ static int gil_dear(i64 k,i64 ns){ return !gil_always&&gil_last[k]&&4*ns>gil_las
 static i64 c_gil_go(void){ gil_since=0; gil_runs++; gil_state=PyEval_SaveThread(); return par_now(); }
 static void c_gil_undo(void){ own_end(); gil_since=par_now(); }
 static void c_gil_take(i64 k,i64 since){ i64 t=par_now()-since; own_end(); PyEval_RestoreThread(gil_state); gil_done=1; gil_note(k,t); stack_here(); if(gil_fails[k]) gil_fails[k]--; }
+static void gil_rarely(i64 k){ if(gil_fails[k]<12) gil_fails[k]+=2; gil_skip[k]=1<<gil_fails[k]; }
 /* like gil_take, when the call has made an object: -> the same as an object of Python.  An argument itself, which the caller still has, is that and no copy */
-static Ro n_gil_give(i64 k,i64 since,PyObject*o){ i64 t=par_now()-since; PyEval_RestoreThread(gil_state); gil_done=1; gil_note(k,t); stack_here(); PyObject*r=NULL; for(int i=0;i<own_tops;i++) if(own_top[i].copy==o) r=Py_NewRef(own_top[i].of); if(gil_fails[k]) gil_fails[k]--;
-    own_forget(); if(!r) r=own_give(o,0); own_end(); if(!r) PyErr_Clear(); return (Ro){!r,r}; }
-static void c_gil_kept(i64 k){ if(gil_done){ gil_done=0; gil_again++; if(gil_fails[k]<12) gil_fails[k]+=2; gil_skip[k]=1<<gil_fails[k]; } if(gil_since){ i64 t=par_now()-gil_since; gil_note(k,t); } }
+static Ro n_gil_give(i64 k,i64 since,PyObject*o){ i64 t=par_now()-since; PyEval_RestoreThread(gil_state); gil_done=1; gil_note(k,t); stack_here(); PyObject*r=NULL; for(int i=0;i<own_tops;i++) if(own_top[i].copy==o) r=Py_NewRef(own_top[i].of);
+    i64 at=par_now(); own_forget(); if(!r) r=own_give(o,0); own_end(); if(!r) PyErr_Clear();
+    if(!gil_always&&5*(par_now()-at)>t) gil_rarely(k); else if(gil_fails[k]) gil_fails[k]--;      /* (most of the work is to make the objects, for which the threads wait for each other: then it had better keep the GIL) */
+    return (Ro){!r,r}; }
+static void c_gil_kept(i64 k){ if(gil_done){ gil_done=0; gil_again++; gil_rarely(k); } if(gil_since){ i64 t=par_now()-gil_since; gil_note(k,t); } }
 static PyObject*gil_count(PyObject*_,PyObject*a){ return PyLong_FromLongLong(gil_runs); }
 static PyObject*gil_lost(PyObject*_,PyObject*a){ return PyLong_FromLongLong(gil_again); }
 static PyObject*own_count(PyObject*_,PyObject*a){ return PyLong_FromLongLong(own_left); }

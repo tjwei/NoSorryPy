@@ -197,8 +197,54 @@ def gives_back(xs: list[list[int]]) -> list[int]:
 def coded(t: str) -> int:
     return len(t.encode())
 @native
-def groups(t: str) -> int:
-    d: dict[str, list[int]] = {}
+def groups(ws: list[str]) -> dict[str, list[str]]:
+    d: dict[str, list[str]] = {}
+    for w in ws:
+        d.setdefault(w[:1], []).append(w)
+    for k, v in d.items():
+        v.append(k)
+    return d
+@native
+def group_read(d: dict[str, list[int]], e: dict[str, str]) -> int:
+    n = len(set(d)) + len(set(set(d)))
+    for k, v in d.items():
+        n += sum(v) + len(e.get(k, ""))
+    return n
+@native
+def group_changes(d: dict[str, list[int]]) -> int:
+    for v in d.values():
+        v.append(1)
+    return len(d)
+@native
+def group_changes_items(d: dict[str, list[int]]) -> int:
+    for k, v in d.items():
+        v[0] = 1
+    return len(d)
+@native
+def group_changes_one(d: dict[str, list[int]]) -> int:
+    x = d.get("a")
+    if x is not None:
+        x.append(1)
+    return len(d)
+@native
+def group_sets(d: dict[str, str]) -> int:
+    d["a"] = "b"
+    return len(d)
+@native
+def group_holds(d: dict[str, list[int]], xs: list[int]) -> int:
+    e: dict[str, list[int]] = {}
+    e["a"] = xs
+    e["a"].append(1)
+    return len(d)
+@native
+def group_key(t: str) -> int:
+    e: dict[str, list[int]] = {}
+    e[t] = [1]
+    e[t].append(2)
+    return len(e[t])
+@native
+def group_any(t: str) -> int:
+    d: dict[str, object] = {}
     return len(d)
 @native
 def in_order(xs: list[tuple[int, int]]) -> int:
@@ -214,7 +260,7 @@ def words_change(xs: list[str]) -> int:
 WANT = {"numbers": None, "objects": None, "nested": None, "recursive": None, "through": None, "takes": None, "changes": "it changes 'xs'", "row": "it changes 'm'", "kept": "it changes 'xs'", "looks": None, "back": "it changes 'a'", "through_changes": "it changes 'xs'", "swapped": "it changes 'xs'", "views": None, "sets": "", "table": None,
         "words": None, "tables": None, "dict_changes": "it changes 'd'", "set_changes": "it changes 's'", "in_dict": "it changes 'xs'", "constant": "", "text_keys": None, "gives": None, "prints": "", "module": "variable of the module",
         "loud": "__del__", "link": "", "deep": "(in 'prints')", "text": None, "count": None, "shown": None,
-        "gives_back": "it gives back 'xs'", "coded": "a bytes object", "groups": "a dict", "in_order": "it sorts", "odd_format": "it formats", "words_change": "it changes 'xs'"}
+        "gives_back": "it gives back 'xs'", "coded": "a bytes object", "groups": None, "group_read": None, "group_key": None, "group_changes": "it changes 'd'", "group_changes_items": "it changes 'd'", "group_changes_one": "it changes 'd'", "group_sets": "it changes 'd'", "group_holds": "it changes 'xs'", "group_any": "a dict", "in_order": "it sorts", "odd_format": "it formats", "words_change": "it changes 'xs'"}
 p = claims.read(SRC, "x.py")
 good = []
 for f, want in WANT.items():

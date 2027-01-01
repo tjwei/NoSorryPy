@@ -564,6 +564,44 @@ def hashed(t: str) -> int:
     return n
 
 
+@native
+def grouped(ws: list[str]) -> dict[str, list[str]]:
+    d: dict[str, list[str]] = {}
+    for w in ws:
+        d.setdefault(w[:1], []).append(w)
+        if len(w) > 1 and w in d:
+            del d[w]
+        d[w] = d[w[:1]]
+    return d
+
+
+@native
+def overwritten(n: int) -> int:
+    """Each list goes away when another one takes its place, or its key is deleted"""
+    d: dict[str, list[int]] = {}
+    e: dict[str, str] = {"x": ""}
+    for i in range(n):
+        d["a"] = [i] * 1000
+        d["b"] = d["a"]
+        del d["b"]
+        e["x"] = "ab" * 500 + str(i)
+    return len(d["a"]) + len(e["x"])
+
+
+@native
+def looked_up(d: dict[str, list[str]], e: dict[str, str], ws: list[str]) -> int:
+    n = 0
+    for w in ws:
+        n += len(d.get(w, ws)) + len(e.get(w, w))
+    for k, v in d.items():
+        n = (n * 31 + len(k) + len(v)) % 1000003
+    for k in set(d):
+        n = (n * 31 + len(k)) % 1000003
+    for k in set(set(d)):
+        n = (n * 31 + len(k)) % 1000003
+    return n
+
+
 def plain(f):
     s = source[source.index(f"def {f.__name__}("):]
     exec(s[:s.index("\n\n\n")], e := {"Two": Two})
@@ -571,7 +609,8 @@ def plain(f):
 
 
 text = "The quick brown fox, the lazy dog. Et cetera 中文 é " * 200
-jobs = [(count, (text,)), (longest, (text.split(), 99)), (longest, (["abc", "de"], 2)), (itself, (text, 1)), (itself, (text, 0)), (rows, (50,)), (lengthen, (20000,)), (seen, (text,)), (hashed, (text[:300],))]
+jobs = [(count, (text,)), (longest, (text.split(), 99)), (longest, (["abc", "de"], 2)), (itself, (text, 1)), (itself, (text, 0)), (rows, (50,)), (lengthen, (20000,)), (seen, (text,)), (hashed, (text[:300],)), (grouped, (text.split(),)),
+        (looked_up, ({w: [w] * (i % 7) for i, w in enumerate(text.split())}, {w: w[::-1] for w in text.split()}, text.split()))]
 for f, a in jobs + [(twins, (3,))]:
     f(*a)
 want = [plain(f)(*a) for f, a in jobs]
@@ -586,13 +625,23 @@ with ThreadPoolExecutor(4) as ex:
     p = ex.submit(twins, 3).result()
     expect("what was one object is one object", p.a is p.b and list(p.a) == [3, 2, 0, 1, 2] and p.name == "3:1.5")
     p.a.append(9)
+    overwritten(1)
+    with open("/proc/self/clear_refs", "w") as f:    # (the largest size so far is counted from now on)
+        f.write("5")
+    before, k = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, runs()
+    expect("overwritten", list(ex.map(overwritten, [60000] * 6)) == [2005] * 6)
+    used = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before
+    expect(f"what is overwritten goes away: {used} KB", used < 60000)
+    expect(f"overwritten without the GIL: {runs() - k}", runs() - k >= 3)
+    x = ex.submit(grouped, ["ab", "ac", "b"]).result()
+    expect(f"a dict of lists {x}", type(x) is dict and x["a"] is x["ab"] is x["ac"] and x == {"a": ["ab", "ac"], "ab": ["ab", "ac"], "ac": ["ab", "ac"], "b": ["b"]} and [*x] == ["a", "ab", "ac", "b"])
     x = ex.submit(rows, 50).result()
     expect("the same in a list", x[1] is x[3] and x[0] is not x[2])
     s = ex.submit(seen, text).result()
     for k in range(2000):
         s.add(k)
         s.discard(str(k))
-    expect("a set that can be changed", len(s) == 2000 + len({*want[-2]} - {str(k) for k in range(2000)}))
+    expect("a set that can be changed", len(s) == 2000 + len({*want[7]} - {str(k) for k in range(2000)}))
     d = ex.submit(count, text).result()
     for k in range(2000):
         d[str(k)] = k
@@ -628,11 +677,12 @@ def many(n: int) -> list[str]:
     return xs
 
 
+chosen(1), many(1)                                  # (compiled now)
 with ThreadPoolExecutor(4) as ex:
     k = runs()
     expect("the constant itself", all(x is sys.intern("one_constant") for x in ex.map(chosen, [3000000] * 8)))
     expect("the constants in a list", all(x[0] is x[3] is sys.intern("one_constant") and x[2] is sys.intern("2") and x[4] == "1" for x in ex.map(many, [30000] * 8)))
-    expect(f"without the GIL: {runs() - k}", runs() - k >= 8)
+    expect(f"constants without the GIL: {runs() - k}", runs() - k >= (16 if os.environ.get("FASTPY_FREE") == "always" else 4))      # (the second is nearly all about making objects: it keeps the GIL after the first time)
 names = [f"name_{i}" for i in range(400)]             # (more of them than the table has room for at first)
 with open(path := os.path.join(tempfile.mkdtemp(), "names.py"), "w") as out:
     out.write("from fastpy import native\n@native\ndef all_names(n: int) -> list[str]:\n    xs: list[str] = []\n    for i in range(n):\n        xs = [" + ", ".join(map(repr, names)) + "]\n    return xs\n")
