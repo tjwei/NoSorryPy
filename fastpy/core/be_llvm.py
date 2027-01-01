@@ -1,6 +1,7 @@
 """IR -> LLVM IR (text) -> machine code, in this process, through llvmlite."""
 from io import open  # (a program may have put something else in builtins)
 import os
+import threading
 import re
 
 from .ir import ARRAY, BOOL, BYTES, CHAR, ENT, EXC, FLOAT, INT, NONE, OBJ, RT, STR, CSTR, VRT, Block, Const, ELEM, LIMITS, head, is_buf, is_opt, is_ref, plain_list, stored
@@ -1151,7 +1152,7 @@ def compile_(funcs, addresses, opt=2, cpu=None, cache=None):
         if file:
             data = tm.emit_object(m)
             os.makedirs(cache, exist_ok=True)
-            with open(f"{file}.{os.getpid()}", "wb") as f:
+            with open(f"{file}.{os.getpid()}.{threading.get_ident()}", "wb") as f:
                 f.write(data)
             os.replace(f.name, file)
             added()

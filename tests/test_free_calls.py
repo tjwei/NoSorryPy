@@ -6,10 +6,14 @@ import shutil
 import subprocess
 import sys
 
+from fastpy.core.ir import TEXT
 from fastpy.core.runtime import runtime
 from fastpy.theorems.threads import TWINS
 
-ALLOWED = {"PyLong_AsLongLongAndOverflow"}           # of an int that is one: only looks at its digits
+ALLOWED = {"PyLong_AsLongLongAndOverflow",           # of an int that is one: only looks at its digits
+           "Py_HashBuffer",                          # only computes
+           "_PyUnicode_IsWhitespace", "_PyUnicode_IsUppercase", "_PyUnicode_IsLowercase", "_PyUnicode_IsTitlecase", "_PyUnicode_IsAlpha", "_PyUnicode_IsDecimalDigit", "_PyUnicode_IsDigit",
+           "_PyUnicode_IsNumeric", "_PyUnicode_IsPrintable", "_PyUnicode_ToLowercase", "_PyUnicode_ToUppercase", "_PyUnicode_ToTitlecase"}      # look into tables that never change
 # besides, n_o_... call the hash functions of int, float and bool through their types, which only compute
 
 
@@ -27,8 +31,8 @@ def main():
             calls[f].add(m[1])
     clean = lambda x: re.sub(r"\.(part|constprop|isra|cold)[.\d]*$", "", x)
     # n_o_take and n_o_view make the copies, before the GIL goes
-    start = [f for f in calls if re.match(r"n_o_|c_q_", f) and clean(f) not in ("n_o_take", "n_o_view")]
-    missing = {"n_" + t for t in TWINS.values()} - {clean(f) for f in calls}
+    start = [f for f in calls if re.match(r"n_o_|c_q_|n_s_", f) and clean(f) not in ("n_o_take", "n_o_view")]
+    missing = {"n_" + t for t in [*TWINS.values(), *("s_" + x for x in TEXT)]} - {clean(f) for f in calls}
     bad = collections.defaultdict(set)
     for s in start:
         seen, todo = set(), [s]
@@ -41,9 +45,9 @@ def main():
                 bad[x].add(s)
     for x, s in sorted(bad.items()):
         print(f"FAILED: {', '.join(sorted(s))} can call {x}")
-    if len(missing) > len(TWINS) // 2:               # (small ones may make no calls at all, or be inlined)
+    if len(missing) > (len(TWINS) + len(TEXT)) // 2:               # (small ones may make no calls at all, or be inlined)
         print("FAILED: most functions were not found in the machine code:", sorted(missing))
-    good = not bad and len(missing) <= len(TWINS) // 2
+    good = not bad and len(missing) <= (len(TWINS) + len(TEXT)) // 2
     print(f"test_free_calls: {len(start)} functions {'ok' if good else 'failed'}")
     return not good
 

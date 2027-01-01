@@ -7,22 +7,24 @@ typedef struct Own { struct Own*next,*prev; } Own;
 static __thread Own own_all; static i64 own_left; static __thread i64 own_now;      /* how many there are now; own_left: how many were not freed when their call was over, for tests */
 #define OWN(o) ((Own*)(o)-1)
 #define OBJ(w) ((PyObject*)((Own*)(w)+1))
-static PyObject*own_make(size_t z,PyTypeObject*t){ Own*w=malloc(sizeof*w+z); if(!w) return NULL; memset(w,0,sizeof*w+z); if(!own_all.next) own_all.next=own_all.prev=&own_all;
+/* clear: so many bytes are 0 at first */
+static PyObject*own_raw_make(size_t z,size_t clear,PyTypeObject*t){ Own*w=malloc(sizeof*w+z); if(!w) return NULL; memset(w,0,sizeof*w+clear); if(!own_all.next) own_all.next=own_all.prev=&own_all;
     w->next=own_all.next; w->prev=&own_all; w->next->prev=w; own_all.next=w; own_now++; PyObject*o=OBJ(w); OWN_COUNT(o)=1; ((PyObject*)o)->ob_type=t; return o; }
+static PyObject*own_make(size_t z,PyTypeObject*t){ return own_raw_make(z,z,t); }
 static inline int own_plain(PyObject*l){ return Py_TYPE(l)==&PyList_Type; }
 static inline i64 own_size(PyObject*l){ return own_plain(l)||((NList*)l)->dt!='?'?8:1; }
 static inline void**own_data(PyObject*l){ return own_plain(l)?(void**)&((PyListObject*)l)->ob_item:&((NList*)l)->data; }
 static inline i64*own_cap(PyObject*l){ return own_plain(l)?(i64*)&((PyListObject*)l)->allocated:(i64*)&((NList*)l)->cap; }
 static inline int own_list(PyObject*o){ PyTypeObject*t=Py_TYPE(o); return t==&PyList_Type||t==RT->nlist['i']||t==RT->nlist['d']||t==RT->nlist['?']; }
 static int own_dict(PyTypeObject*t){ for(const char*k="iO";*k;k++) for(const char*v="iud?O";*v;v++) if(t==RT->ndict[(int)*k][(int)*v]&&!(*k=='O'&&*v=='O')) return 1; return 0; }
-enum { LIST, TUPLE, LEAF, SET, DICT, THING, OTHER };  /* LEAF: a number in an object */
-static int own_kind(PyObject*o){ PyTypeObject*t=Py_TYPE(o); return own_list(o)?LIST:t==&PyTuple_Type?TUPLE:t==&PyLong_Type||t==&PyFloat_Type||t==&PyBool_Type?LEAF:t==&PySet_Type?SET:Py_TYPE(t)==RT->structmeta?THING:own_dict(t)?DICT:OTHER; }
+enum { LIST, TUPLE, LEAF, TEXT, SET, DICT, THING, OTHER };  /* LEAF: a number in an object */
+static int own_kind(PyObject*o){ PyTypeObject*t=Py_TYPE(o); return t==&PyUnicode_Type?TEXT:own_list(o)?LIST:t==&PyTuple_Type?TUPLE:t==&PyLong_Type||t==&PyFloat_Type||t==&PyBool_Type?LEAF:t==&PySet_Type?SET:Py_TYPE(t)==RT->structmeta?THING:own_dict(t)?DICT:OTHER; }
 static void own_free(PyObject*o){ Own*w=OWN(o); int k=own_kind(o); if(k==LIST) free(*own_data(o)); else if(k==DICT){ free(((NDict*)o)->idx); free(((NDict*)o)->ent); } else if(k==SET&&((PySetObject*)o)->table!=((PySetObject*)o)->smalltable) free(((PySetObject*)o)->table); w->prev->next=w->next; w->next->prev=w->prev; own_now--; free(w); }
 /* Copies of what the call is given (theorems/library/threads.lean, copied): made while this thread has the GIL, and only read.  What was one object is one object again. */
 typedef struct Raw { struct Raw*next; i64 pad[7]; } Raw;
 static __thread Raw*own_raw; static __thread struct { PyObject**at; i64 n,cap,cost,site; PyTypeObject*known; } own_memo;
 static i64 own_gone;                                  /* stands where an item of a set was taken out */
-static int gil_dear(i64 site,i64 ns); static Ro n_o_list_new(i64 kind,i64 cap);
+static int gil_always; static int gil_dear(i64 site,i64 ns); static Ro n_o_list_new(i64 kind,i64 cap);
 static i64 own_slot(PyObject*o){ u64 h=((uintptr_t)o>>4)*0x9E3779B97F4A7C15ull; i64 m=own_memo.cap-1,i=(i64)(h>>20)&m; while(own_memo.at[2*i]&&own_memo.at[2*i]!=o) i=(i+1)&m; return 2*i; }
 static int own_note(PyObject*o,PyObject*c){ if(2*own_memo.n>=own_memo.cap){ PyObject**old=own_memo.at; i64 z=own_memo.cap; own_memo.cap=z?2*z:16;
         if(!(own_memo.at=calloc((size_t)own_memo.cap,2*sizeof(PyObject*)))){ own_memo.at=old; own_memo.cap=z; return 1; }
@@ -34,7 +36,8 @@ static int own_class(PyTypeObject*t){ if(t==own_memo.known) return 1; if(Py_TYPE
     PyObject*k=PyUnicode_InternFromString("__fp_fields__"); int r=k?PyDict_Contains(t->tp_dict,k):-1; Py_XDECREF(k); if(r<0) PyErr_Clear(); if(r==1) own_memo.known=t; return r==1; }
 /* -> the copy, which the lists and objects that hold it share; NULL: it is none of ours, or too much */
 static int own_tables(NDict*c,NDict*d); static int own_digits(PyObject*c,PyObject*o);
-static PyObject*own_copy(PyObject*o,int deep){ if(OWN_COUNT(o)<0) return own_kind(o)==LEAF?o:NULL;       /* (small numbers, True and False are never counted nor freed) */
+static PyObject*own_str_copy(PyObject*o); static _Bool n_str_eq(PyObject*,PyObject*);
+static PyObject*own_copy(PyObject*o,int deep){ if(OWN_COUNT(o)<0) return own_kind(o)==LEAF||(own_kind(o)==TEXT&&PyObject_Hash(o)!=-1)?o:NULL;       /* (small numbers, True, False and some strings are never counted nor freed; the hash is made here, as nobody may write it later) */
     if(own_memo.n){ i64 k=own_slot(o); if(own_memo.at[k]){ PyObject*c=own_memo.at[k+1]; OWN_COUNT(c)++; return c; } }
     if(deep>32) return NULL; PyObject*c; int kind=own_kind(o);
     if(kind==LIST){ i64 n=Py_SIZE(o),z=own_size(o); int plain=own_plain(o); if(own_pay(40+(plain?8*n:n*z/8))) return NULL;
@@ -43,6 +46,7 @@ static PyObject*own_copy(PyObject*o,int deep){ if(OWN_COUNT(o)<0) return own_kin
         else for(i64 i=0;i<n;i++){ PyObject*v=own_copy(((PyListObject*)o)->ob_item[i],deep+1); if(!v) return NULL; ((PyObject**)*own_data(c))[i]=v; ((PyVarObject*)c)->ob_size=i+1; } }
     else if(kind==LEAF){ int flt=PyFloat_CheckExact(o); i64 z=flt?0:(i64)_PyLong_DigitCount((PyLongObject*)o); if(own_pay(30)||z>3||!(c=own_make(flt?sizeof(PyFloatObject):sizeof(PyLongObject)+2*sizeof(digit),Py_TYPE(o)))) return NULL;
         if(flt) ((PyFloatObject*)c)->ob_fval=((PyFloatObject*)o)->ob_fval; else if(own_digits(c,o)) return NULL; }
+    else if(kind==TEXT){ if(own_pay(40+PyUnicode_GET_LENGTH(o)*PyUnicode_KIND(o)/10)||!(c=own_str_copy(o))) return NULL; if(OWN_COUNT(c)<0) return c; if(own_note(o,c)) return NULL; }
     else if(kind==TUPLE){ i64 n=Py_SIZE(o); if(own_pay(40)||!(c=own_make(sizeof(PyTupleObject)+(size_t)n*sizeof(PyObject*),&PyTuple_Type))) return NULL; ((PyTupleObject*)c)->ob_hash=-1; if(own_note(o,c)) return NULL;
         for(i64 i=0;i<n;i++){ PyObject*v=own_copy(PyTuple_GET_ITEM(o,i),deep+1); if(!v) return NULL; PyTuple_SET_ITEM(c,i,v); ((PyVarObject*)c)->ob_size=i+1; } }
     else if(kind==DICT){ NDict*d=(NDict*)o,*e; if(own_pay(60+d->cap*6)||!(c=own_make(sizeof(NDict),Py_TYPE(o)))||own_note(o,c)) return NULL; e=(NDict*)c; if(own_tables(e,d)) return NULL;
@@ -55,7 +59,8 @@ static PyObject*own_copy(PyObject*o,int deep){ if(OWN_COUNT(o)<0) return own_kin
         cell*f=((StructObj*)o)->f,*g=((StructObj*)c)->f; u64 m=((StructType*)t)->objmask; for(i64 i=0;i<((StructType*)t)->nslots;i++) if(!(m>>i&1)) g[i]=f[i];
         for(;m;m&=m-1){ int i=__builtin_ctzll(m); if(f[i].o&&!(g[i].o=own_copy(f[i].o,deep+1))) return NULL; } }
     OWN_COUNT(c)++; return c; }                        /* (one more than there are, so that it stays until own_end) */
-static Ro n_o_take(PyObject*o,i64 site){ own_memo.site=site; PyObject*c=own_copy(o,0); return (Ro){!c,c}; }
+static __thread struct { PyObject*of,*copy; } own_top[8]; static __thread int own_tops;      /* the arguments themselves */
+static Ro n_o_take(PyObject*o,i64 site){ own_memo.site=site; PyObject*c=own_copy(o,0); if(c&&own_tops<8){ own_top[own_tops].of=o; own_top[own_tops++].copy=c; } return (Ro){!c,c}; }
 /* The same for a buffer: a record like that of buf_get, with the items behind it.  What nobody can change needs no copy. */
 static Ro n_o_view(PyObject*p,i64 site){ BufRec*r=(BufRec*)p; Py_buffer*v=&r->v; if(v->obj&&PyBytes_CheckExact(v->obj)) return (Ro){0,p};
     own_memo.site=site; if(own_pay(100+v->len/8)) return BAD(Ro);
@@ -63,7 +68,7 @@ static Ro n_o_view(PyObject*p,i64 site){ BufRec*r=(BufRec*)p; Py_buffer*v=&r->v;
     BufRec*q=(BufRec*)(w+1); *q=*r; q->data=(char*)q+((sizeof*r+63)&~63ul);
     if(PyBuffer_IsContiguous(v,'C')) memcpy(q->data,v->buf,(size_t)v->len); else if(PyBuffer_ToContiguous(q->data,v,v->len,'C')){ PyErr_Clear(); return BAD(Ro); }
     i64 dist=1; for(int k=v->ndim-1;k>=0;k--){ q->dims[v->ndim+k]=dist; dist*=r->dims[k]; } return (Ro){0,(PyObject*)q}; }
-static void own_end(void){ own_forget(); while(own_raw){ Raw*w=own_raw; own_raw=w->next; free(w); own_now--; } if(own_all.next) while(own_all.next!=&own_all) own_free(OBJ(own_all.next));  if(own_now){ __atomic_fetch_add(&own_left,own_now,__ATOMIC_RELAXED); own_now=0; } }
+static void own_end(void){ own_forget(); own_tops=0; while(own_raw){ Raw*w=own_raw; own_raw=w->next; free(w); own_now--; } if(own_all.next) while(own_all.next!=&own_all) own_free(OBJ(own_all.next));  if(own_now){ __atomic_fetch_add(&own_left,own_now,__ATOMIC_RELAXED); own_now=0; } }
 static int own_room(PyObject*l,i64 cap){ if(cap<=*own_cap(l)) return 0; if((u64)cap>PY_SSIZE_T_MAX/8) return 1; void*d=realloc(*own_data(l),(size_t)(cap*own_size(l))); if(!d) return 1; *own_data(l)=d; *own_cap(l)=cap; return 0; }
 static Ro n_o_list_new(i64 kind,i64 cap){ if(kind!='i'&&kind!='d'&&kind!='?'&&kind!='O') return BAD(Ro);
     PyObject*l=own_make(kind=='O'?sizeof(PyListObject):sizeof(NList),kind=='O'?&PyList_Type:RT->nlist[kind]); if(!l) return BAD(Ro); if(kind!='O') ((NList*)l)->dt=(char)kind;
@@ -101,12 +106,13 @@ static Ri n_o_unbox_bool(PyObject*o){ return PyBool_Check(o)?(Ri){0,o==Py_True}:
 static Ro n_o_tuple(i64 n,PyObject**a){ PyObject*t=own_make(sizeof(PyTupleObject)+(size_t)n*sizeof(PyObject*),&PyTuple_Type); if(!t) return BAD(Ro); ((PyTupleObject*)t)->ob_hash=-1; ((PyVarObject*)t)->ob_size=n;
     for(i64 i=0;i<n;i++){ own_keep(a[i]); PyTuple_SET_ITEM(t,i,a[i]); } return (Ro){0,t}; }
 /* The hash that Python gives.  Its own function for tuples looks at the state of the thread, which there is only with the GIL (since 3.14.11), so that this is done here (Objects/tupleobject.c) */
-static Py_hash_t own_hash(PyObject*o){ if(!PyTuple_CheckExact(o)) return Py_TYPE(o)->tp_hash(o); PyTupleObject*t=(PyTupleObject*)o; if(t->ob_hash!=-1) return t->ob_hash;
+static Py_hash_t own_hash(PyObject*o){ if(PyUnicode_CheckExact(o)){ PyASCIIObject*s=(PyASCIIObject*)o; return s->hash!=-1?s->hash:(s->hash=Py_HashBuffer(PyUnicode_DATA(o),s->length*PyUnicode_KIND(o))); } if(!PyTuple_CheckExact(o)) return Py_TYPE(o)->tp_hash(o); PyTupleObject*t=(PyTupleObject*)o; if(t->ob_hash!=-1) return t->ob_hash;
     u64 a=2870177450012600261ull; for(i64 i=0;i<Py_SIZE(o);i++){ a+=(u64)own_hash(PyTuple_GET_ITEM(o,i))*14029467366897019727ull; a=a<<31|a>>33; a*=11400714785074694791ull; }
     a+=(u64)Py_SIZE(o)^(2870177450012600261ull^3527539ull); return t->ob_hash=a==-1ull?1546275796:(Py_hash_t)a; }
 /* 1, 0, or -1: only Python knows.  (PyObject_RichCompare needs the GIL.) */
 static int own_same(PyObject*a,PyObject*b){ if(a==b) return 1; if(Py_TYPE(a)!=Py_TYPE(b)) return -1;
     if(PyLong_CheckExact(a)){ PyLongObject*x=(PyLongObject*)a,*y=(PyLongObject*)b; return x->long_value.lv_tag==y->long_value.lv_tag&&!memcmp(x->long_value.ob_digit,y->long_value.ob_digit,(size_t)_PyLong_DigitCount(x)*sizeof(digit)); }
+    if(PyUnicode_CheckExact(a)) return n_str_eq(a,b);
     if(PyFloat_CheckExact(a)) return PyFloat_AS_DOUBLE(a)==PyFloat_AS_DOUBLE(b); if(PyBool_Check(a)) return 0; if(!PyTuple_CheckExact(a)) return -1;
     if(Py_SIZE(a)!=Py_SIZE(b)) return 0; for(i64 i=0;i<Py_SIZE(a);i++){ int r=own_same(PyTuple_GET_ITEM(a,i),PyTuple_GET_ITEM(b,i)); if(r!=1) return r; } return 1; }
 /* dicts with native storage: as in _rt.c */
@@ -150,4 +156,6 @@ static i64 n_o_set_next(PyObject*o,i64 i){ PySetObject*s=(PySetObject*)o; for(;i
 static PyObject*n_o_pd_key(void){ return own_key; }
 static i64 n_o_set_len(PyObject*s){ return ((PySetObject*)s)->used; }
 static i64 n_o_deep(void){ return fp_stack_bad(); }
+#include "rt_text.c"
+#include "rt_give.c"
 #undef OBJ

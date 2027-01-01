@@ -1,13 +1,16 @@
 """Functions of numbers run without the GIL when there are other threads: the same answers and exceptions, and others go on meanwhile"""
 import array
+import gc
+import importlib.util
 import os
 import resource
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from fastpy import buffer, native, u8
+from fastpy import bridge, buffer, native, u8
 from fastpy.core import driver
 from fastpy.core.runtime import runtime
 
@@ -148,14 +151,14 @@ for src, good in {
     "k: int = 0\n@native\ndef f(n: int) -> int:\n    global k\n    for i in range(n):\n        k += i\n    return k\n": False,
     "@native\ndef f(xs: list[int]) -> int:\n    s = 0\n    for x in xs:\n        s += x\n    return s\n": True,
     "@native\ndef f(xs: list[int]) -> int:\n    s = 0\n    for i in range(len(xs)):\n        s += xs[i]\n        xs[i] = s\n    return s\n": False,
-    "@native\ndef f(xs: list[str]) -> int:\n    s = 0\n    for x in xs:\n        s += len(x)\n    return s\n": False,
+    "@native\ndef f(xs: list[str]) -> int:\n    s = 0\n    for x in xs:\n        s += len(x)\n    return s\n": True,
     "@native\ndef f(n: int) -> int:\n    xs = [0]\n    for i in range(n):\n        xs[0] += i\n    return xs[0]\n": True,
-    "@native\ndef f(n: int) -> str:\n    s = 0\n    for i in range(n):\n        s += i\n    return 'a'\n": False,
+    "@native\ndef f(n: int) -> str:\n    s = 0\n    for i in range(n):\n        s += i\n    return 'a'\n": True,
     "@native\ndef f(n: int) -> int:\n    if n < 2:\n        return n\n    s = 0\n    for i in range(3):\n        s += i\n    return f(n - 1) + f(n - 2) + s\n": True,
     "@native\nclass P:\n    x: int\n@native\ndef f(n: int) -> int:\n    p = P(0)\n    for i in range(n):\n        p.x += i\n    return p.x\n": True,
     "@native\nclass P:\n    x: int\n    def __del__(self) -> None:\n        print(1)\n@native\ndef f(n: int) -> int:\n    p = P(0)\n    for i in range(n):\n        p.x += i\n    return p.x\n": False,
-    "@native\nclass P:\n    x: str\n@native\ndef f(n: int) -> int:\n    p = P('a')\n    for i in range(n):\n        p.x = 'b'\n    return n\n": False,
-    "@native\ndef f(n: int) -> int:\n    s = 0\n    for i in range(n):\n        s += len(str(i))\n    return s\n": False,
+    "@native\nclass P:\n    x: str\n@native\ndef f(n: int) -> int:\n    p = P('a')\n    for i in range(n):\n        p.x = 'b'\n    return n\n": True,
+    "@native\ndef f(n: int) -> int:\n    s = 0\n    for i in range(n):\n        s += len(str(i))\n    return s\n": True,
 }.items():
     funcs, diags, m = driver.build(HEAD + src, "x.py")
     expect(f"compiled: {diags}\n{src}", funcs is not None)
@@ -457,7 +460,254 @@ with ThreadPoolExecutor(2) as ex:
     expect(f"it goes away at once: {used >> 10} MB", used < 100 << 10)
 expect(f"without the GIL: {runs() - n}", runs() - n >= 5)
 expect("given tables", same_all(both[0][7], both[1][7], 5000) == 0 and same_all(both[0][7], both[1][8], 3) == 3)
+
+# strings, and objects that are given back
+@native
+class Two:
+    a: list[int]
+    b: list[int]
+    name: str
+
+    def __init__(self, a: list[int], b: list[int], name: str) -> None:
+        self.a = a
+        self.b = b
+        self.name = name
+
+
+@native
+def count(t: str) -> dict[str, int]:
+    d: dict[str, int] = {}
+    for w in t.split():
+        w = w.strip(",.").lower()
+        d[w] = d.get(w, 0) + 1
+    return d
+
+
+@native
+def longest(xs: list[str], k: int) -> str:
+    """One of the arguments, or part of one, or something new"""
+    best = ""
+    for x in xs:
+        if len(x) > len(best):
+            best = x
+    return best[:k]
+
+
+@native
+def itself(t: str, k: int) -> str:
+    for c in t:
+        if c == "!":
+            k += 1
+    return t if k else t + "."
+
+
+@native
+def weighed(t: str, k: int) -> str:
+    """The argument itself, after enough work that it is worth a copy"""
+    for c in t:
+        k = (k * 31 + ord(c)) % 1000003
+    return t if k >= 0 else "never"
+
+
+@native
+def twins(n: int) -> Two:
+    a = [n, 2]
+    for i in range(n):
+        a.append(i)
+    return Two(a, a, f"{n}:{n / 2}")
+
+
+@native
+def rows(n: int) -> list[list[int]]:
+    r = [0, n]
+    return [r if i % 2 else [i] for i in range(n)]
+
+
+@native
+def seen(t: str) -> set[str]:
+    s: set[str] = set()
+    for w in t.split():
+        s.add(w)
+    for i in range(200):
+        s.add(str(i % 50 * 3))
+        if i % 3 == 0:
+            s.discard(str(i))
+    return s
+
+
+@native
+def lengthen(n: int) -> str:
+    """Adds to a string, while another name has an earlier one"""
+    s = ""
+    old = s
+    for i in range(n):
+        s += str(i % 10)
+        if i == 1000:
+            old = s
+        if i % 1000 == 7:
+            s += "中"
+    return s + "|" + old
+
+
+@native
+def hashed(t: str) -> int:
+    """A string that grows after its hash was needed"""
+    parts: set[str] = set()
+    for i in range(1, len(t)):
+        parts.add(t[:i])
+    s = ""
+    n = 0
+    for c in t:
+        n += 1 if s in parts else 0
+        s += c
+        n += 1 if s in parts else 0
+    return n
+
+
+def plain(f):
+    s = source[source.index(f"def {f.__name__}("):]
+    exec(s[:s.index("\n\n\n")], e := {"Two": Two})
+    return e[f.__name__]
+
+
+text = "The quick brown fox, the lazy dog. Et cetera 中文 é " * 200
+jobs = [(count, (text,)), (longest, (text.split(), 99)), (longest, (["abc", "de"], 2)), (itself, (text, 1)), (itself, (text, 0)), (rows, (50,)), (lengthen, (20000,)), (seen, (text,)), (hashed, (text[:300],))]
+for f, a in jobs + [(twins, (3,))]:
+    f(*a)
+want = [plain(f)(*a) for f, a in jobs]
+n = runs()
+with ThreadPoolExecutor(4) as ex:
+    for _ in range(5):
+        for (f, a), x, y in zip(jobs, ex.map(lambda j: j[0](*j[1]), jobs), want):
+            expect(f"{f.__name__}{str(a)[:40]}", ([*x.items()] == [*y.items()]) if f is count else ([*map(list, x)] == y) if f is rows else [*x] == [*y] if f is seen else x == y)
+    much, k = text * 30, runs()
+    expect("the same object comes back", all(x is much for x in ex.map(weighed, [much] * 8, [1] * 8)))
+    expect(f"and that without the GIL: {runs() - k}", runs() - k >= 4)
+    p = ex.submit(twins, 3).result()
+    expect("what was one object is one object", p.a is p.b and list(p.a) == [3, 2, 0, 1, 2] and p.name == "3:1.5")
+    p.a.append(9)
+    x = ex.submit(rows, 50).result()
+    expect("the same in a list", x[1] is x[3] and x[0] is not x[2])
+    s = ex.submit(seen, text).result()
+    for k in range(2000):
+        s.add(k)
+        s.discard(str(k))
+    expect("a set that can be changed", len(s) == 2000 + len({*want[-2]} - {str(k) for k in range(2000)}))
+    d = ex.submit(count, text).result()
+    for k in range(2000):
+        d[str(k)] = k
+    del d["the"]
+    expect("a dict that can be changed", len(d) == len(want[0]) + 1999 and d["fox"] == 200 and "the" not in d)
+
+
+@native
+def constants(n: int) -> int:
+    xs = ["a constant that is shared"] * 3
+    for i in range(n):
+        x = "a constant that is shared"
+        xs[i % 3] = x
+    return len(xs)
+
+
+@native
+def chosen(n: int) -> str:
+    """A constant, which is the same object in all of Python"""
+    for i in range(n):
+        if i * i % 1000003 == 7:
+            n += 1
+    return "one_constant" if n >= 0 else ""
+
+
+@native
+def many(n: int) -> list[str]:
+    xs: list[str] = []
+    for i in range(n):
+        xs.append("one_constant")
+        xs.append(f"{i}")
+        xs.append("2")
+    return xs
+
+
+with ThreadPoolExecutor(4) as ex:
+    k = runs()
+    expect("the constant itself", all(x is sys.intern("one_constant") for x in ex.map(chosen, [3000000] * 8)))
+    expect("the constants in a list", all(x[0] is x[3] is sys.intern("one_constant") and x[2] is sys.intern("2") and x[4] == "1" for x in ex.map(many, [30000] * 8)))
+    expect(f"without the GIL: {runs() - k}", runs() - k >= 8)
+names = [f"name_{i}" for i in range(400)]             # (more of them than the table has room for at first)
+with open(path := os.path.join(tempfile.mkdtemp(), "names.py"), "w") as out:
+    out.write("from fastpy import native\n@native\ndef all_names(n: int) -> list[str]:\n    xs: list[str] = []\n    for i in range(n):\n        xs = [" + ", ".join(map(repr, names)) + "]\n    return xs\n")
+spec = importlib.util.spec_from_file_location("names", path)
+spec.loader.exec_module(several_names := importlib.util.module_from_spec(spec))
+several_names.all_names(1)
+with ThreadPoolExecutor(4) as ex:
+    k = runs()
+    expect("many constants", all(len(x) == 400 and all(a is sys.intern(b) for a, b in zip(x, names)) for x in ex.map(several_names.all_names, [3000] * 8)))
+    expect(f"many constants without the GIL: {runs() - k}", runs() - k >= 4)
+constants(1)
+constant = sys.intern("a constant that is shared")
+before = sys.getrefcount(constant)
+with ThreadPoolExecutor(4) as ex:
+    expect("constants", list(ex.map(constants, [300000] * 8)) == [3] * 8)
+expect(f"nobody counts a constant: {before} {sys.getrefcount(constant)}", sys.getrefcount(constant) == before)
+expect(f"strings without the GIL: {runs() - n}", runs() - n >= (40 if os.environ.get("FASTPY_FREE") == "always" else 5))      # (else the short ones keep it)
+del p, x, s, d
+gc.collect()
 expect(f"all of them are gone: {runtime().own_count()}", runtime().own_count() == 0)
+
+
+# two threads in a function that gives up, so that Python has to run it with the lists as they were: neither may take the arguments of the other for its own
+with open(path := os.path.join(tempfile.mkdtemp(), "giving_up.py"), "w") as out:
+    out.write("""__fastpy_exact__ = True
+from fastpy import native
+@native
+def product(xs: list[int], n: int, a: int) -> int:
+    t = 1
+    for _ in range(n):
+        for x in xs:
+            t = (t * x) % 1000003
+    return t ^ abs(a)
+""")
+spec = importlib.util.spec_from_file_location("giving_up", path)
+giving_up = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(giving_up)
+
+
+def several(k):
+    bad = 0
+    for _ in range(40):
+        xs = [10**9 + k, 10**9 + 7, 10**9, 3]
+        t = 1
+        for x in xs * 20:
+            t = t * x % 1000003
+        bad += giving_up.product(xs, 20, -2**63) != t ^ 2**63
+    return bad
+
+
+before = sys.getswitchinterval()
+sys.setswitchinterval(1e-5)
+with ThreadPoolExecutor(4) as ex:
+    expect("compiled in several threads", sum(ex.map(several, range(8))) == 0)
+gave_up, asked = bridge.Bridge.gave_up, []
+giving_up.product([1], 1, 1)                        # (now it is compiled)
+
+
+def slowly(self, full):
+    """Let the other threads in, just where one asks whether these arguments are its own"""
+    time.sleep(0.001)
+    asked.append(gave_up(self, full))
+    return asked[-1]
+
+
+bridge.Bridge.gave_up = slowly
+try:
+    with ThreadPoolExecutor(4) as ex:
+        expect("giving up in several threads", sum(ex.map(several, range(8))) == 0)
+except RecursionError:
+    expect("giving up in several threads: RecursionError", False)
+finally:
+    bridge.Bridge.gave_up = gave_up
+expect(f"each call is asked about twice, and the second time it is its own: {len(asked)} {sum(asked)}", (len(asked), sum(asked)) == (640, 320))
+sys.setswitchinterval(before)
 
 
 # two threads that each run native code which calls Python, which calls native code: the limit of one stack is not that of the other

@@ -4,6 +4,7 @@ python tests/fuzz_free.py [first seed] [programs]"""
 import importlib.util
 import os
 import random
+import signal
 import sys
 import tempfile
 import threading
@@ -14,10 +15,14 @@ os.environ["FASTPY_STRICT"] = "1"
 EDGE = [0, 1, -1, 2, 7, 100, 2**31, 2**58, 2**62, 2**63 - 1, -2**63]
 
 
+TEXTS = ["", "a", "abc ab b", "The quick brown fox\njumps over 12 lazy dogs ", "12", "-7 ", "x=1,y=22,z=,", "é ß ñ", "中文 字 a 中", "a😀b", "zz" * 40]
+
+
 def function(r, name, known):
     own, given = r.random() < .7, r.random() < .6
     holds = r.random() < .3                         # an own list that holds given ones: no other own list in a list can be changed then, as far as the compiler knows
     tables = r.random() < .6                        # dicts, sets and tuples
+    texts = r.random() < .6
     writes = given and r.random() < .3              # (then it keeps the GIL, or should)
     ints, floats = ["a", "b", "x", "y"], ["u", "v"]
     depth = [0]
@@ -28,7 +33,33 @@ def function(r, name, known):
     def at(n):
         return f"{atom()} % {n}" if r.random() < .8 else atom()
 
+    def word():
+        k = r.random()
+        if k < .3:
+            return repr(r.choice(["", "a", "b", "ab", " ", ",", "12", "中", "é", "zz", "A"]))
+        if k < .5:
+            return r.choice([f"str({atom()})", f"str({r.choice(floats)})", f"repr({atom()})", f"chr({atom()} % {r.choice([128, 300, 30000])})"])
+        if k < .7:
+            return r.choice([f"s[{at(5)}]", f"s[{at(4)}:{at(9)}]", "s[::-1]", f"ws[{at(3)}]", *(["t", f"t[{at(6)}]", f"t[{at(3)}:]", f"gw[{at(2)}]"] if given else [])])
+        return r.choice([f"f'{{{atom()}}}:{{{r.choice(floats)}:.2f}}'", f"f'{{{atom()}:5d}}|{{s:>4}}'", f"s.{r.choice(['upper', 'lower', 'strip', 'title', 'capitalize', 'swapcase'])}()", f"s.replace({short()}, {short()})[:120]", f"s.ljust({at(9)}, '.')", f"s.zfill({at(9)})",
+                         f"{short()}.join(ws)[:80]", f"s.partition({short()})[0]", f"{short()} * ({atom()} % 4)", f"s.removeprefix({short()})", f"f'{{{atom()}}}-{{s}}'"])
+
+    def short():
+        return r.choice(["'a'", "'b'", "' '", "','", "'ab'", "'中'", "s[:1]", f"str({atom()} % 9)"])
+
+    def write():
+        return r.choice([f"if len(s) < 99: s += {word()}", f"if len(s) < 99: s += {word()}", f"s = ({word()} + {word()})[:80]", f"s = {word()}", "ws = s.split()", f"ws = s.split({short()})", f"ws.append({word()})", f"if len(ws) < 50: ws.append({word()})", "ws.sort()", "ws.sort(reverse=True)", "ws = sorted(ws)", "ws.reverse()",
+                         f"ws = ws[{at(3)}:]", f"ws[{at(3)}] = {word()}", f"ws.insert({at(3)}, {word()})", "ws = s.splitlines()", f"del ws[{at(3)}]", f"ds[{word()}] = {atom()}", f"ds[{word()}] = ds.get({word()}, 0) + 1", f"for w_ in ws: ds[w_] = ds.get(w_, 0) + 1", f"for w_ in ws: ss.add(w_)",
+                         f"ss.add({word()})", f"ss.discard({word()})", f"del ds[{word()}]", "for c_ in s: y = (y * 31 + ord(c_)) % 1000003", "for c_ in s: ss.add(c_)", "for c_ in s:\n" + " " * 60 + "if c_.isalpha() or c_ == '1': y ^= 5", *(["ws = t.split()", "ws = gw[:]", "s = t", "if len(ws) < 50: ws.extend(gw)", "ws = sorted(gw)", "s = gw[0]"] if given else []),
+                         *(["gw.append(s)", "gw.sort()", f"gw[0] = {word()}"] if writes else [])])
+
+    def read():
+        return r.choice(["len(s)", f"s.find({short()})", f"s.rfind({short()})", f"s.count({short()})", f"ord(s[{at(4)}])", "int(s)", f"int({word()})", f"int({short()} in s)", f"int(s < {word()})", f"int({word()} == s)", f"ds.get({word()}, -1)", "len(ds)", "len(ss)", "len(ws)", f"int({short()} in ws)", f"int({word()} in ss)",
+                         f"int({word()} in ds)", "letters(ss)", "letters(ss)", f"int(s.startswith({short()}))", "int(s.isdigit())", "int(s.isalpha())", f"ws.index({short()})", f"ws.count({short()})", *(["len(t)", f"t.find({short()})", "len(gw)", f"int({short()} in gw)"] if given else [])])
+
     def change():
+        if texts and r.random() < .5:
+            return write()
         k = r.random()
         if tables and r.random() < .4:
             key = lambda: atom() if r.random() < .2 else f"({atom()}) % {r.choice([5, 40, 1000])}"
@@ -56,6 +87,8 @@ def function(r, name, known):
             return f"({whole(d + 1)} {r.choice(['%', '//'])} {r.choice([3, 8, 10, atom()])})"
         if k < .87:
             return f"({whole(d + 1)} {r.choice('&|^')} {r.choice([7, 255, atom()])})"
+        if texts and r.random() < .4:
+            return read()
         if k < .9:
             return f"({whole(d + 1)} {r.choice(['<<', '>>'])} {r.randrange(5)})"
         if tables and r.random() < .35:
@@ -83,7 +116,9 @@ def function(r, name, known):
         out = []
         for _ in range(r.randrange(1, 4)):
             k = r.random()
-            if own and r.random() < .4:
+            if (own or texts) and r.random() < .4:
+                out.append(pad + (change() if own else write()))
+            elif own and r.random() < .1:
                 out.append(pad + change())
             elif k < .45:
                 out.append(f"{pad}{r.choice(['x', 'y'])} {r.choice(['=', '+=', '-=', '^='])} {whole()}")
@@ -105,8 +140,11 @@ def function(r, name, known):
             else:
                 out.append(f"{pad}if {test()}: return {{}}")
         return out
-    kind = r.choice(["int", "int", "float", "bool", "None"])
-    give = {"int": whole, "float": real, "bool": test, "None": lambda: ""}[kind]
+    kind = r.choice(["int", "int", "float", "bool", "None", *(["str", "str", "list[str]", "dict[str, int]", "tuple[int, str]", "set[str]"] if texts else []), *(["list[int]", "list[list[int]]"] if own else []), *(["dict[int, int]", "set[int]", "list[tuple[int, int]]"] if tables else []),
+                     *(["list[int]"] if given else [])])
+    pick = lambda *a: lambda: r.choice(a)
+    give = {"int": whole, "float": real, "bool": test, "None": lambda: "", "str": word if texts else None, "list[str]": pick("ws", "ws", "s.split()", "sorted(ws)", *(["gw"] if given else [])), "dict[str, int]": pick("ds"), "set[str]": pick("ss"), "tuple[int, str]": lambda: f"({atom()}, {word()})",
+            "list[int]": pick(*(["p", "q", "o.w"] if own else []), *(["g", "h[0]", "g[1:]"] if given else [])), "list[list[int]]": pick("m", "m", "[p, q, p]"), "dict[int, int]": pick("dd", *(["gd"] if given else [])), "set[int]": pick("st"), "list[tuple[int, int]]": pick("lt")}[kind]
     body = ["    x = a", "    y = 1", "    v = u", f"    for i0 in range({r.randrange(1, 15)}):"]
     if own:
         body[3:3] = ["    r = h[0]", *(["    n = [h[0], c.w]"] if holds else [])] if given else []
@@ -123,13 +161,16 @@ def function(r, name, known):
     if tables:
         body[3:3] = ["    dd: dict[int, int] = { }", "    dt: dict[tuple[int, int], int] = { }", "    st: set[int] = set()", "    sp: set[tuple[int, int]] = set()", "    lt = [(a, b), (1, 2), (b, b)]", *work(),
                      *(["    dl: dict[int, list[int]] = {1: [2]}", "    fd: dict[float, int] = { }"] if own else [])]
+    if texts:
+        body[3:3] = [f"    s = {repr(r.choice(TEXTS)) if r.random() < .7 else "f'{a}, {b} ab'"}", "    ws: list[str] = [str(a), 'b', 'a']", "    ds: dict[str, int] = { }", "    ss: set[str] = set()"]
+        body[7:7] = [f"    for j0 in range({r.choice([1, 3, 20])}):", *(f"        {write()}" for _ in range(r.randrange(1, 5)))] if r.random() < .6 else []
     if given and not own:
         body[3:3] = ["    r = h[0]", *(["    n = [h[0], c.w]"] if holds else [])]
     depth[0] = 1
     body += block(1, "        ")
     depth[0] = 0
     body += block(0, "    ") + [f"    return z_ ^ ({give()})" if tables and kind == "int" else f"    return z_ * 0.5 + {give()}" if tables and kind == "float" else f"    return {give()}"]
-    return "\n".join([f"@native\ndef {name}({"g: list[int], h: list[list[int]], c: Box, gd: dict[int, int], gs: set[int], " if given else ""}a: int, b: int, u: float) -> {kind}:", *(x.replace("{}", give()) for x in body)]) + "\n", kind, given
+    return "\n".join([f"@native\ndef {name}({"g: list[int], h: list[list[int]], c: Box, gd: dict[int, int], gs: set[int], t: str, gw: list[str], " if given else ""}a: int, b: int, u: float) -> {kind}:", *(x.replace("{}", give()) for x in body)]) + "\n", kind, given
 
 
 def program(r):
@@ -152,6 +193,12 @@ def order(s: set[int]) -> int:
     t = 7
     for x in s:
         t = (t * 31 + x) % 1000003
+    return t
+""", """@native
+def letters(s: set[str]) -> int:
+    t = 7
+    for x in s:
+        t = (t * 31 + len(x) * 3 + (ord(x[0]) if x else 0)) % 1000003
     return t
 """, """@native
 def items(d: dict[int, int]) -> int:
@@ -196,6 +243,18 @@ def load(src, name, exact):
     return m, f.name
 
 
+class TooLong(BaseException):
+    pass
+
+
+def too_long(*_):
+    raise TooLong
+
+
+def kind_is_dict(x):
+    return hasattr(x, "items")
+
+
 def outcome(f, a, box, native=False):
     """box: the class Box of the program; native: f puts lists into fields, where an ordinary one is copied if f stays in Python (there is a warning, and a program is not the same then)"""
     things = []
@@ -206,18 +265,19 @@ def outcome(f, a, box, native=False):
         made = (lambda xs: setattr(b := box(0), "w", xs) or b.w) if w & 1 or native else lambda xs: xs       # (in a program that is compiled: a list of native numbers)
         g = c.w if same & 1 else made([v, 2, w, 5] + [7] * (w & 3))
         row = g if same & 2 else made([w, v])
-        things = [g, [row, row if same & 4 else made([3, v, w])], c, {k * v % 11: w + k for k in range(w % 9)}, {k * w for k in range(w % 13)} - {w * 2}]
+        things = [g, [row, row if same & 4 else made([3, v, w])], c, {k * v % 11: w + k for k in range(w % 9)}, {k * w for k in range(w % 13)} - {w * 2}, TEXTS[w % len(TEXTS)], (TEXTS[w % 7:] + [str(w)])[:w % 5]]
     try:
         x = f(*things, *a[:3])
-        x = type(x).__name__, repr(x)
+        x = "dict" if kind_is_dict(x) else "list" if hasattr(x, "append") else type(x).__name__, (repr([*x]) if isinstance(x, set) or hasattr(x, "append") else repr([*x.items()]) if kind_is_dict(x) else repr(x)) + ("" if isinstance(x, (int, float, type(None))) else str([x is y for y in things]))
     except Exception as e:
         x = "raised", type(e).__name__, str(e)
-    return *x, repr([list(things[0]), [list(y) for y in things[1]], things[2].v, list(things[2].w), things[3], [*things[4]]] if things else 0)
+    return *x, repr([list(things[0]), [list(y) for y in things[1]], things[2].v, list(things[2].w), things[3], [*things[4]], [*things[6]]] if things else 0)
 
 
 def main(first, many):
     from fastpy.core.runtime import runtime
-    calls = wrong = given = skipped = raised = taken = copies = 0
+    calls = wrong = given = skipped = raised = taken = copies = long = 0
+    signal.signal(signal.SIGALRM, too_long)
     warnings.simplefilter("ignore", RuntimeWarning)  # (a function that stays in Python puts an ordinary list into a native object)
     runtime()
     for seed in range(first, first + many):
@@ -227,13 +287,29 @@ def main(first, many):
         plain = {}
         exec(src, scope := {"__name__": "plain", "native": lambda f: plain.setdefault(f.__name__, f) if f.__name__[0] == "f" else f})
         args = [(r.choice([r.randrange(-9, 30), r.choice(EDGE)]), r.randrange(-9, 30), r.choice([0.0, 1.5, -2.25, 1e300]), (r.randrange(-3, 9), r.randrange(99), r.randrange(8))) for _ in range(12)]
-        want = {(n, a): outcome(f, a, scope["Box"], n in puts) for n, f in plain.items() for a in args}
+        signal.setitimer(signal.ITIMER_REAL, 1)
+        try:
+            want = {(n, a): outcome(f, a, scope["Box"], n in puts) for n, f in plain.items() for a in args}
+        except TooLong:                              # (x *= x in a loop: numbers that Python does not finish with)
+            long += 1
+            continue
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
         for exact in (False, True):
             m, path = load(src, f"free_{seed}_{exact}", exact)
             got = []
+            # functions that put a list in a field: compiled now, as Python runs them until then, and copies an ordinary list that they have made and put there.  If one always stays in Python it is left out
+            copied = set()
+            for j in {j[0]: j for j in want if j[0] in puts}.values():
+                with warnings.catch_warnings(record=True) as w:
+                    warnings.simplefilter("always")
+                    for a in args:
+                        outcome(getattr(m, j[0]), a, m.Box, True)
+                if any("copied into native" in str(x.message) for x in w):
+                    copied.add(j[0])
 
             def run(k):
-                jobs = [*want] * 3
+                jobs = [j for j in want if j[0] not in copied] * 3
                 random.Random(k).shuffle(jobs)
                 got.extend((j, outcome(getattr(m, j[0]), j[1], m.Box, j[0] in puts)) for j in jobs)
             n = runtime().gil_count()
@@ -242,7 +318,7 @@ def main(first, many):
             [t.join() for t in ts]
             given += runtime().gil_count() - n
             n = runtime().gil_count()
-            more = [j for j in want if getattr(m, j[0]).__code__.co_varnames[:1] == ("g",)]
+            more = [j for j in want if j[0] not in copied and getattr(m, j[0]).__code__.co_varnames[:1] == ("g",)]
             got += [(j, outcome(getattr(m, j[0]), j[1], m.Box, j[0] in puts)) for j in more]
             taken, copies = taken + len(more), copies + runtime().gil_count() - n
             for j, x in got:
@@ -260,7 +336,7 @@ def main(first, many):
     if runtime().own_count():
         print("memory is left:", runtime().own_count())
         wrong += 1
-    print(f"fuzz_free: {many} programs, {calls} calls in 3 threads, {given} without the GIL ({runtime().gil_lost()} failed and ran again), {copies} times in {taken} calls with lists and objects as arguments, {raised} raised ({skipped} did not fit), {wrong} wrong")
+    print(f"fuzz_free: {many - long} programs, {calls} calls in 3 threads, {given} without the GIL ({runtime().gil_lost()} failed and ran again), {copies} times in {taken} calls with lists and objects as arguments, {raised} raised ({skipped} did not fit), {wrong} wrong")
     return wrong > 0 or given - runtime().gil_lost() < calls // 20 or copies < taken // 8              # (that it runs without the GIL often enough to mean something)
 
 

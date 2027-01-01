@@ -292,7 +292,7 @@ RT = {
     "o_list_new": ([INT, INT], L, True), "o_list_repeat": ([L, INT], L, True), "o_list_grow": ([L], NONE, True), "o_pop": ([L], INT, True), "o_extend": ([OBJ, OBJ], NONE, True),
     "o_new": ([OBJ], OBJ, True), "o_drop": ([OBJ], NONE, False), "o_deep": ([], NONE, True), "o_take": ([OBJ, INT], OBJ, True), "o_view": ([OBJ, INT], OBJ, True),
     "too_deep": ([INT], INT, False),                 # the address of a frame that is not in the stack of the thread that entered last
-    "gil_drop": ([INT], INT, False), "gil_take": ([INT, INT], NONE, False), "gil_kept": ([INT], NONE, False), "gil_ask": ([INT], INT, False), "gil_go": ([], INT, False), "gil_undo": ([], NONE, False),        # see free.py
+    "gil_drop": ([INT], INT, False), "gil_take": ([INT, INT], NONE, False), "gil_kept": ([INT], NONE, False), "gil_ask": ([INT], INT, False), "gil_go": ([], INT, False), "gil_undo": ([], NONE, False), "gil_give": ([INT, INT, OBJ], OBJ, True),        # see free.py
     "pow_i": ([INT, INT], INT, True),
     "pow_f": ([FLOAT, FLOAT], FLOAT, True),
     "shl": ([INT, INT], INT, True),
@@ -380,8 +380,13 @@ VRT = {
 QUIET = {"pow_i": "q_pow_i", "pow_f": "q_pow_f", "shl": "q_shl", "truediv": "q_truediv", "f2i": "q_f2i", "math": "q_math"}
 RT.update({q: RT[n] for n, q in QUIET.items()})
 for _n in ("dict_new", "dict_clear", "dict_copy", "dict_update", "nd_find", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_new", "set_add", "set_has", "set_del", "set_next", "set_len",
-           "pd_key", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool"):
-    RT["o_" + _n] = RT[_n]                           # rt_own.c
+           "pd_key", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool",
+           "chr", "char", "str_int", "str_float", "str_obj", "repr", "str_cat", "str_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord", "slice", "binop", "format", "list_del", "list_insert", "list_find", "list_count", "sort", "to_list", "reverse"):
+    RT["o_" + _n] = RT[_n]                           # rt_own.c, rt_text.c
+# methods of str there: f(n, array of the string and the arguments)
+TEXT = """isalpha isdecimal isdigit isnumeric isalnum isspace isprintable isascii isupper islower istitle isidentifier lower upper swapcase title capitalize casefold find rfind index rindex count startswith endswith
+removeprefix removesuffix strip lstrip rstrip split rsplit splitlines partition rpartition replace ljust rjust center zfill join""".split()
+VRT.update({"s_" + _n: (None, OBJ, True) for _n in TEXT}, o_concat=VRT["concat"])
 MATH = ["sin", "cos", "tan", "exp", "log", "atan", "asin", "acos", "sinh", "cosh", "tanh", "log2", "log10"]
 ANY = ("any",)
 EXC = ["OverflowError", "ZeroDivisionError", "IndexError", "RecursionError", "ValueError", "UnboundLocalError", "AssertionError",

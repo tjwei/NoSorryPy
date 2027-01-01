@@ -37,6 +37,8 @@ QUIET = {"o_list_new", "o_list_repeat", "o_list_grow", "o_pop", "o_extend", "o_n
          "new", "list_sub", "own_attr", "bad_type", "raise_text", "isa", "mismatch", "settle", "math2", "round_to", "round", "list_grow", "pop", "list_del", "list_insert", "unfit", "defer", "late", "rank", "nested",
          "now", "shared", "fs_op", "fs_cmp", "fs_len", "fs_least", "fs_has", "fs_next", "fs_fill", "tuple_of", "arr_make", "gen_waits", "epoch", "stale", "stuck", "given", "unguess", "class_attr", "has_attr", "rand_ok", "gen_new", "gen_rest", "gen_end", "gave_up", "exc_catch", "exc_clear", "exc_handled", "exc_handle", "exc_match", "exc_again", "exc_same", "exc_raise"}
 ANYTHING = {x for x in RT if x[:4] in ("obj_", "with")} - {"obj_global"}
+QUIET |= {"gil_give"}
+QUIET |= {"o_" + x for x in "chr char str_int str_float str_obj repr str_cat str_cmp str_has char_in str_int_ str_float_ ord slice binop format list_del list_insert list_find list_count sort to_list reverse".split()}                     # rt_text.c
 QUIET |= {"obj_global", "cell_new", "cell_get", "cell_set", "obj_slice", "slice_two", "set_two", "set_part"}
 LATE = {"gv_get", "gv_set_i", "gv_set_f", "set_has_i", "set_add_i", "stands", "item_or"}      # made after everything here (late.py)
 assert {x for x in set(RT) - ANYTHING - CHANGES - RUNS - QUIET - LATE if x[:2] != "q_"} <= {"buf_get", "buf_put"}

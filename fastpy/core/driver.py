@@ -280,7 +280,7 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
     if chosen_fns and m.exact and frames.ON:
         frames.add(funcs, m.sums, framed, m.table, exact)
     if optimize and theorems.proved("threads"):
-        m.free, m.held_gil, reads = free.free(funcs, [n for n in m.funcs if n not in gens], {n: c for n, c in m.classes.items() if n != MODULE}, file)
+        m.free, m.held_gil, reads = free.free(funcs, [n for n in m.funcs if n not in gens], {n: c for n, c in m.classes.items() if n != MODULE}, file, m.table)
         for n in reads:
             m.funcs[n].only_reads = True
         for n, why in m.held_gil.items():
@@ -307,6 +307,7 @@ _runtime().arrays()
 
 APART = os.environ.get("FASTPY_APART") != "off"
 LATE = os.environ.get("FASTPY_LATE") != "off"
+FIXED = {}                                           # string -> the copy of it
 EXAMPLES = {}                                        # typecode -> an array of that type, to compare others with
 
 
@@ -318,6 +319,10 @@ def objects(table, classes=None):
     for what, _, x in table:
         if what == "const":
             x = sys.intern(x) if type(x) is str else x
+        elif what == "fixed":                        # never counted, for code that runs without the GIL
+            if x not in FIXED:
+                FIXED[x] = runtime().text_fixed(sys.intern(x))
+            x = FIXED[x]
         elif what == "module":
             x = classes
         elif what == "default":

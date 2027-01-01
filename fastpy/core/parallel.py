@@ -352,9 +352,10 @@ def library():
 class Quiet:
     """Copies blocks without everything that needs the interpreter"""
 
-    def __init__(self, name, params, ret, old, cold, own=None):
-        """own: for a call that runs without the GIL (free.py), where lists and objects are made and counted, but by functions that need no Python: {name: name of the twin}"""
-        self.own = own
+    def __init__(self, name, params, ret, old, cold, own=None, fixed=None, texts=None):
+        """own: for a call that runs without the GIL (free.py), where lists and objects are made and counted, but by functions that need no Python: {name: name of the twin};
+        fixed: {number of a string of the module: function that gives the number of a copy which is never counted}; texts: {temporary: its string}"""
+        self.own, self.fixed, self.texts = own, fixed, texts
         self.f = Func(name, params, ret, quiet=True)
         self.f.ntemps = old.ntemps
         self.old, self.cold, self.to = old, cold, {}
@@ -385,6 +386,12 @@ class Quiet:
                 if self.own and i.op == "rt" and i.mode == "stale" or i.op == "raiseif" and i.mode == "stale":       # the call is as good as over, as far as others can see
                     if i.op == "rt":
                         n.ins.append(Instr("copy", [Const(False, BOOL)], arg(i.dst), None, None, i.line))
+                    continue
+                if self.own and i.op == "konst" and i.mode in self.fixed:
+                    n.ins.append(Instr("konst", [], arg(i.dst), self.fixed[i.mode](), None, i.line))
+                    continue
+                if self.own and i.op == "vrt" and i.mode == "method":
+                    n.ins.append(Instr("vrt", [arg(a) for a in i.args[1:]], arg(i.dst) if i.dst else None, "s_" + self.texts[i.args[0].n], self.fail, i.line))
                     continue
                 if i.op in COUNTING and not (self.own and i.op == "retain"):
                     continue

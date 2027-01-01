@@ -14,8 +14,13 @@ from .parallel import Quiet
 SITES = 4096                                         # (rt_par.c)
 
 
+HEAVY = {"sort", "to_list", "slice", "extend", "list_repeat", "binop", "list_find", "list_count", "find_int", "find_float", "dict_copy", "dict_update"}
+
+
 def long(f):
-    """Does it have a loop?"""
+    """Does it have a loop, or something that looks at a whole string or list?"""
+    if any(i.op == "rt" and i.mode in HEAVY or i.op == "vrt" and i.mode == "method" for b in f.blocks for i in b.ins):
+        return True
     seen, on, todo = set(), set(), [(f.blocks[0], False)]
     while todo:
         b, out = todo.pop()
@@ -33,15 +38,18 @@ def long(f):
     return False
 
 
-def free(funcs, names, classes, key=""):
+def free(funcs, names, classes, key="", table=None):
     """-> names of the functions that run without the GIL, {name: [(line, why not)]} of others, and the names of all that change nothing they are given"""
     from ..theorems import threads
     done, new, why, reads = [], {}, {}, set()
+    table = {} if table is None else table
+    texts = {k: key for key, k in table.items() if key[:2] == ("const", "str")}
+    fixed = {k: lambda k=k: table.setdefault(("fixed", "str", texts[k][2]), len(table)) for k in texts}
     for n in names:
         e = funcs.get(n + "$entry")
         if funcs.get(n) is None or e is None or not funcs[n].blocks:
             continue
-        p = threads.Proof(n, funcs, classes)
+        p = threads.Proof(n, funcs, classes, table)
         if not p.why:
             reads.add(n)
         calls = [i for b in e.blocks for i in b.ins if i.op == "call" and i.mode == n]
@@ -52,7 +60,7 @@ def free(funcs, names, classes, key=""):
             continue                                 # (it is over at once)
         for g, l in p.looks.items():
             if g + "$o" not in new:
-                q = Quiet(g + "$o", l.f.params, l.f.ret, l.f, l.cold, threads.TWINS)
+                q = Quiet(g + "$o", l.f.params, l.f.ret, l.f, l.cold, threads.TWINS, fixed, l.texts)
                 q.blocks(l.f.blocks)
                 new[g + "$o"] = q.finish()
         records = [next(i.args[0] for b in e.blocks for i in b.ins if i.dst is a) for a, (_, t) in zip(calls[0].args, funcs[n].params) if is_buf(t)]
@@ -101,9 +109,12 @@ def either(f, n, site):
         emit(undo, "rt", [], NONE, "gil_undo")
         undo.term = Instr("br", [plain])
     r = emit(go, "call", [copies.get(x) or load(go, x) for x, _ in f.params], f.ret, n + "$o", failed)
-    if r is not None:
+    if r is not None and is_ref(f.ret):              # Python makes it anew, when this thread has the GIL again
+        x = emit(go, "rt", [Const(site, INT), load(go, "$since"), emit(go, "copy", [r], OBJ)], OBJ, "gil_give", plain)
+        go.term = Instr("ret", [emit(go, "copy", [x], f.ret)])
+    elif r is not None:
         emit(go, "store", [r], NONE, "$got")
-    go.term = Instr("br", [back])
+    go.term = go.term or Instr("br", [back])
     for b in (back, failed):
         emit(b, "rt", [Const(site, INT), load(b, "$since")], NONE, "gil_take")
     back.term = Instr("ret", [Const(None, NONE)] if r is None else [load(back, "$got")])

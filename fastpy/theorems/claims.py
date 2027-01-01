@@ -110,7 +110,7 @@ class Program:
                           sorted({n for _, why, needs, _ in found if not why for n in needs}), proof=parallel.Proof(f, good) if good else None)
         if claim == "thread_safe":
             from . import threads
-            p = threads.Proof(f, self.funcs, self.classes)
+            p = threads.Proof(f, self.funcs, self.classes, {what: k for k, what in self.names.items()})
             return Answer(claim, f, list(p.why), proof=p)
         if claim == "no_side_effect":
             p = effects.Proof(f, self.translated("effects"))

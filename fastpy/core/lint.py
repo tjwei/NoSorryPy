@@ -178,7 +178,8 @@ def bound(tree, m, near):
                     else:
                         m.names[a.asname or a.name.split(".")[0]] = None if (a.asname or a.name.split(".")[0]) in m.names else (s, a)
                 continue
-            for x in ast.iter_child_nodes(s):
+            inner = [getattr(x, k, None) for x in ast.iter_child_nodes(s) for k in ("context_expr", "type", "guard") if isinstance(x, (ast.withitem, ast.ExceptHandler, ast.match_case))]
+            for x in (*ast.iter_child_nodes(s), *inner):
                 if isinstance(x, ast.expr):
                     stack = [x]
                     while stack:

@@ -46,6 +46,7 @@ CASES = {
     "class A: pass\na = A()\na.x = 1\nprint(a.x)\n": [],
     "def f(x):\n    match x:\n        case [a, *b]: return a, b\n        case {'k': v}: return v\n        case _: return None\n": [],
     "xs = [y for y in range(3) if (z := y)]\nprint(z)\n": [],
+    "with open(p := 'a') as f: pass\nmatch p:\n    case k if (w := k): pass\nprint(p, w)\n": [],
     "def deco(f): return lambda *a: f(1, *a)\n@deco\ndef f(a, b): return a\nf(2)\n": [],
 }
 for src, want in CASES.items():

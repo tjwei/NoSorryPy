@@ -180,10 +180,41 @@ def deep(n: int) -> int:
 @native
 def text(n: int) -> int:
     return len(str(n))
+@native
+def count(t: str) -> dict[str, int]:
+    d: dict[str, int] = {}
+    for w in t.lower().split():
+        d[w] = d.get(w, 0) + 1
+    return d
+@native
+def shown(x: float, xs: list[str]) -> str:
+    return f"{x:>8.2f} {len(xs)}" + ", ".join(sorted(xs))
+@native
+def gives_back(xs: list[list[int]]) -> list[int]:
+    ys = [xs[0], [1]]
+    return ys[0]
+@native
+def coded(t: str) -> int:
+    return len(t.encode())
+@native
+def groups(t: str) -> int:
+    d: dict[str, list[int]] = {}
+    return len(d)
+@native
+def in_order(xs: list[tuple[int, int]]) -> int:
+    return sorted(xs)[0][0]
+@native
+def odd_format(n: int) -> str:
+    return f"{n:n}"
+@native
+def words_change(xs: list[str]) -> int:
+    xs.sort()
+    return 0
 '''
 WANT = {"numbers": None, "objects": None, "nested": None, "recursive": None, "through": None, "takes": None, "changes": "it changes 'xs'", "row": "it changes 'm'", "kept": "it changes 'xs'", "looks": None, "back": "it changes 'a'", "through_changes": "it changes 'xs'", "swapped": "it changes 'xs'", "views": None, "sets": "", "table": None,
-        "words": "a dict", "tables": None, "dict_changes": "it changes 'd'", "set_changes": "it changes 's'", "in_dict": "it changes 'xs'", "constant": "", "text_keys": "", "gives": "gives back an object", "prints": "", "module": "variable of the module",
-        "loud": "__del__", "link": "", "deep": "(in 'prints')", "text": "a string"}
+        "words": None, "tables": None, "dict_changes": "it changes 'd'", "set_changes": "it changes 's'", "in_dict": "it changes 'xs'", "constant": "", "text_keys": None, "gives": None, "prints": "", "module": "variable of the module",
+        "loud": "__del__", "link": "", "deep": "(in 'prints')", "text": None, "count": None, "shown": None,
+        "gives_back": "it gives back 'xs'", "coded": "a bytes object", "groups": "a dict", "in_order": "it sorts", "odd_format": "it formats", "words_change": "it changes 'xs'"}
 p = claims.read(SRC, "x.py")
 good = []
 for f, want in WANT.items():

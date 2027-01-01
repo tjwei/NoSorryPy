@@ -5,6 +5,7 @@ caller's own object.  That is only invisible when the callee keeps no reference 
 the argument, so a parameter that may escape makes the call run interpreted instead.
 And nobody else may look at the object or change it before the call is over: a function that may run code of which nothing is known gets no copies either."""
 import _bisect
+import _thread
 import array
 import ast
 import builtins
@@ -237,10 +238,11 @@ class Bridge:
         """The compiled function gave up before it changed anything"""
 
     def gave_up(self, full):
-        return self.given is not None and len(full) == len(self.given) and all(a is b for a, b in zip(full, self.given))
+        given = self.given.get(_thread.get_ident())
+        return given is not None and len(full) == len(given) and all(a is b for a, b in zip(full, given))
 
     def __init__(self, info, fns, rt):
-        self.rt, self.on, self.never, self.given = rt, True, False, None
+        self.rt, self.on, self.never, self.given = rt, True, False, {}      # given: {thread: what it has handed to the compiled code}
         self.exact = bool(info.fn.__globals__.get("__fastpy_exact__"))
         self.t_copy = self.t_run = 0.0
         self.types, self.mutates = {i: bare(t) for i, (n, t) in enumerate(info.entry_params) if n in info.entry_auto}, False
@@ -301,6 +303,12 @@ class Bridge:
                               RuntimeWarning, stacklevel=4)
         return self.go(info, info.jf, new)
 
+    def back(self, me, old):
+        if old is None:
+            self.given.pop(me, None)
+        else:
+            self.given[me] = old
+
     def call(self, info, args):
         if not self.on:
             if info.owner is not None:
@@ -318,19 +326,21 @@ class Bridge:
                     return self.go(info, info.fn, args)
         if any(o is not n for o, n in memo.values()) and not self.alone(info, args, memo):
             self.never = None in getattr(info, "asks", (None,))
-            if self.never and info.owner is None and self.given is None:
+            if self.never and info.owner is None and not self.given:
                 info.jf.hook = None                  # from now on without this detour
             return self.go(info, info.fn, args)
         t1 = time.perf_counter()
-        old, self.given = self.given, new
+        me = _thread.get_ident()
+        old = self.given.get(me)
+        self.given[me] = new
         try:
             r = self.go(info, info.jf, new)
         except self.Again:                           # the function starts again with the lists as they were
-            self.given = old
+            self.back(me, old)
             memo.clear()
             return self.go(info, info.fn, args)
         finally:
-            self.given = old
+            self.back(me, old)
             t2 = time.perf_counter()
             if self.mutates:
                 copy_back(memo)
@@ -341,6 +351,6 @@ class Bridge:
         self.t_run += t2 - t1
         if self.t_copy > 0.002 and self.t_copy > 20 * self.t_run:    # copying costs more than interpreting would
             self.on = False
-            if info.owner is None and self.given is None:
+            if info.owner is None and not self.given:
                 info.jf.hook = None                  # ordinary lists go to Python at once; native ones still reach the compiled code
         return r

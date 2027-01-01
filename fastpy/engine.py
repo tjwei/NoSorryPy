@@ -16,6 +16,7 @@ import sysconfig
 import time
 import types as pytypes
 import weakref
+import _thread
 
 from . import MODE
 
@@ -387,6 +388,14 @@ class Unit:
                 from .bridge import Bridge
                 info.bridge = Bridge(info, self.fns, _rt)
             return info.bridge.call(info, full)
+        if not Unit.turn.acquire(False):             # another thread compiles something: Python runs this call
+            return self.plain
+        try:
+            return self.first(jf, info, full)
+        finally:
+            Unit.turn.release()
+
+    def first(self, jf, info, full):
         if jf in self.core or info.respecialised >= 4:
             return self.plain
         seen = [C.typeof(a, info.nat) for a in full]
@@ -398,7 +407,7 @@ class Unit:
             return self.plain
         return self.again
 
-    busy = False
+    busy, turn = False, _thread.allocate_lock()
 
     def compile(self, info):
         Unit.busy = True
@@ -677,3 +686,11 @@ def _class_annotations(cls):
     """Field annotations; self-references resolve to `object` storage lazily by name."""
     import annotationlib
     return annotationlib.get_annotations(cls, format=annotationlib.Format.FORWARDREF)
+
+
+def after_fork():
+    """In a child process there are no other threads, which could still be compiling"""
+    Unit.busy, Unit.turn = False, _thread.allocate_lock()
+
+
+os.register_at_fork(after_in_child=after_fork)

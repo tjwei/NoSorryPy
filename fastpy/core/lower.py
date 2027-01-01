@@ -3381,8 +3381,8 @@ class Lower:
     def item(self, l, i, t=None):
         """Item number i, which exists"""
         t = t or l.ty
-        if t in (STR, BYTES):
-            return self.emit("cget", [l, i], CHAR if t == STR else INT)
+        if t in (STR, CHAR, BYTES):                  # (a CHAR: `for c in "a"`)
+            return self.emit("cget", [l, i], INT if t == BYTES else CHAR)
         if is_buf(t):
             v = self.emit("bget", [l, *i], ELEM[t[1]][0])
             if t[1] == "u64":
