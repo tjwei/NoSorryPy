@@ -2,6 +2,13 @@
 
 **English** | [繁體中文](README.zh-TW.md)
 
+### Python you already write. Speed close to C. Proof, not promises.
+
+- 🚀 **One line, native speed.** Add `@native` to an annotated function. Official benchmarks run in a median of 2.5 times the time of C, where CPython takes 85 times.
+- 🧵 **Plain threads, all your cores.** Functions that are proved thread-safe run without the GIL. No locks to add, no second version of Python to install.
+- 🛡️ **Never a silently wrong number.** A native integer that does not fit raises an error, or switch to `exact` and get Python's big integers.
+- 📐 **No `sorry`.** In Lean, `sorry` marks a proof that somebody skipped. Here, what is not proved is not used: the compiler takes the safe way instead.
+
 **A Python compiler that proves before it optimises.** You write ordinary Python with type annotations. NoSorryPy turns it into machine code, and checks what it is allowed to assume: that a number fits, that a function changes nothing, that threads cannot disturb each other. What it cannot prove, it does the safe way.
 
 ```python
