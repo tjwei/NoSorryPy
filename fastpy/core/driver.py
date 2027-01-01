@@ -8,7 +8,7 @@ import os
 import sys
 import types
 
-from . import apart, assume, bare, borrow, empty, exact, frames, free, fuse, generators, ir, once, parallel, passes, push, region, resume, stack
+from . import apart, assume, bare, borrow, empty, exact, frames, free, fuse, generators, hand, ir, once, parallel, passes, push, region, resume, stack, twin
 from .check import MODULE, Diag, Module, Sig
 from .lower import Entry, Lower
 from ..theorems import rules as theorems
@@ -279,6 +279,8 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
         region.early(funcs, free.own(funcs, [n for n in m.funcs if n not in gens], classes_ := {n: c for n, c in m.classes.items() if n != MODULE}, m.table), classes_)
     if optimize and theorems.proved("borrow"):
         m.borrowed = borrow.borrow(funcs, m.table, {n: c for n, c in m.classes.items() if n != MODULE})
+    if optimize and theorems.proved("hand"):
+        m.handed = hand.hand(funcs, m.table, {n: c for n, c in m.classes.items() if n != MODULE}, getattr(m, "borrowed", None) or {})
     if chosen_fns and m.exact and frames.ON:
         frames.add(funcs, m.sums, framed, m.table, exact)
     if optimize and theorems.proved("threads"):
@@ -293,6 +295,8 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
     for f in funcs.values():
         empty.sweep(f, last=True)
         passes.fill_sets(f)
+        if optimize and theorems.proved("twin"):
+            m.twins = getattr(m, "twins", 0) + twin.twins(f)
         ir.verify(f, funcs)
     return funcs, m.diags, m
 

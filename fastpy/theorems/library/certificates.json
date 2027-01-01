@@ -49,6 +49,11 @@
   "gain": 11.28,
   "by": "proof"
  },
+ "hand": {
+  "key": "175201fb40a6932b3b2245c88d48c2baf08bcd9a61180414ded39709817729e0",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
  "in_list": {
   "key": "d6b6cc611cb03197b47912c7eac7e79b26f0fc47849d575b2c3b2ddd19ac7e36",
   "gain": 1.27,
@@ -111,6 +116,11 @@
  },
  "threads": {
   "key": "aac5c6b2f2f42e87c912a688e0959238ef19728ad4bd8a991906cd1d8dbc46b1",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
+ "twin": {
+  "key": "bfb51a3880e6e03696114e9c2d60222f3853ed912ed155a2dfa45c52e5e753d9",
   "gain": 1000000000.0,
   "by": "proof"
  }

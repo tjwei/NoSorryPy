@@ -12,11 +12,11 @@ STYLE = """<style>
 text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans TC","Noto Sans CJK TC",sans-serif;font-size:13px}.h{font-size:17px;font-weight:600}.c{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
 </style>"""
 
-# program: (CPython, NoSorryPy), as times of C.  2027-01-01
-SPEED = {"meteor_contest": (46.6, 6.14), "chaos": (103, 5.24), "hexiom": (69.3, 5.19), "nqueens": (81.5, 4.86), "generators": (131, 4.43), "float": (35.7, 3.77),
-         "deltablue": (27.4, 3.34), "scimark_sor": (378, 3.27), "richards_super": (105, 3.15), "richards": (89.7, 3.06), "raytrace": (273, 2.77), "fannkuch": (19.5, 2.34),
-         "spectral_norm": (219, 2.33), "go": (18, 1.94), "scimark_lu": (1.18e+03, 1.9), "scimark_sparse": (157, 1.83), "scimark_fft": (268, 1.69), "barnes_hut": (66.7, 1.49),
-         "nbody": (22.2, 1.4), "scimark_monte_carlo": (43.7, 0.907), "pidigits": (4.49, 0.869)}
+# program: (CPython, NoSorryPy), as times of C.  2027-01-02
+SPEED = {"meteor_contest": (47.6, 6.03), "hexiom": (68.9, 5.54), "chaos": (107, 5.23), "nqueens": (88.2, 5.11), "generators": (150, 4.74), "deltablue": (31.4, 3.21),
+         "richards": (95.1, 3.16), "float": (37.6, 3.13), "richards_super": (121, 3.12), "raytrace": (260, 2.78), "scimark_sor": (333, 2.73), "fannkuch": (19.6, 2.38),
+         "spectral_norm": (230, 2.24), "scimark_sparse": (171, 2.02), "scimark_lu": (1.08e+03, 2.01), "go": (18.7, 1.92), "scimark_fft": (288, 1.72), "barnes_hut": (67.9, 1.5),
+         "nbody": (21.1, 1.44), "pidigits": (4.59, 0.893), "scimark_monte_carlo": (48.6, 0.369)}
 # mean time of 12 small programs, as times of C (benchmarks/languages/compare.py)
 LANGUAGES = [("NoSorryPy", 1.17), ("Numba 0.64", 1.50), ("Node.js 22", 1.92), ("PyPy 3.11", 3.44)]
 LANGUAGES_CPYTHON = 38

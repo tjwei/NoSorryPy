@@ -57,6 +57,8 @@
 | `FASTPY_FREE=off` | 永遠不放開 GIL |
 | `FASTPY_SOLO=off` | 拿著 GIL 執行時，不讓呼叫使用自己的記憶體 |
 | `FASTPY_REGION=off` | 物件逐一釋放，即使已證明可以一起歸還 |
+| `FASTPY_HAND=off` | 一律計數，即使變數可以把自己的參考直接交給下一個 |
+| `FASTPY_TWIN=off` | 不為迴圈準備處理意外情況的第二份 |
 | `FASTPY_THREADS=N` | 平行迴圈的執行緒數 |
 | `FASTPY_PARALLEL=1` | 證得出來的迴圈全部平行執行 |
 | `FASTPY_ASSUME="f: n > 0; g: k < 9"` | 前提，不用改檔案 |

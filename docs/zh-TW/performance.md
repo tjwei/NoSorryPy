@@ -17,36 +17,37 @@
 
 | 程式 | CPython 3.14 | PyPy 3.11 | NoSorryPy | 精確模式 |
 |---|--:|--:|--:|--:|
-| meteor_contest | 46.6 | 22.5 | 6.14 | 6.02 |
-| chaos | 103 | 7.46 | 5.24 | 5.07 |
-| hexiom | 69.3 | 18.1 | 5.19 | 5.73 |
-| nqueens | 81.5 | 21.2 | 4.86 | 5.99 |
-| generators | 131 | 119 | 4.43 | 5.60 |
-| float | 35.7 | 4.54 | 3.77 | 3.72 |
-| deltablue | 27.4 | 2.29 | 3.34 | 3.47 |
-| scimark_sor | 378 | 2.42 | 3.27 | 3.43 |
-| richards_super | 105 | 3.07 | 3.15 | 5.02 |
-| richards | 89.7 | 2.70 | 3.06 | 4.59 |
-| raytrace | 273 | 10.2 | 2.77 | 3.54 |
-| fannkuch | 19.5 | 4.51 | 2.34 | 2.50 |
-| spectral_norm | 219 | 6.69 | 2.33 | 2.41 |
-| go | 18.0 | 5.41 | 1.94 | 2.40 |
-| scimark_lu | 1183 | 10.4 | 1.90 | 2.09 |
-| scimark_sparse | 157 | 2.94 | 1.83 | 1.75 |
-| scimark_fft | 268 | 4.38 | 1.69 | 1.58 |
-| barnes_hut | 66.7 | 9.79 | 1.49 | 1.58 |
-| nbody | 22.2 | 2.19 | 1.40 | 1.55 |
-| scimark_monte_carlo | 43.7 | 2.05 | 0.91 | 0.95 |
-| pidigits | 4.49 | 3.43 | 0.87 | 0.90 |
-| **中位數** | **81.5** | **4.54** | **2.77** | **3.43** |
-| **幾何平均** | **76.6** | **6.26** | **2.57** | **2.86** |
+| meteor_contest | 47.6 | 25.7 | 6.03 | 6.69 |
+| hexiom | 68.9 | 18.2 | 5.54 | 5.55 |
+| chaos | 107 | 7.51 | 5.23 | 5.01 |
+| nqueens | 88.2 | 21.1 | 5.11 | 6.03 |
+| generators | 150 | 125 | 4.74 | 4.85 |
+| deltablue | 31.4 | 2.35 | 3.21 | 3.11 |
+| richards | 95.1 | 2.74 | 3.16 | 4.52 |
+| float | 37.6 | 4.71 | 3.13 | 3.86 |
+| richards_super | 121 | 3.21 | 3.12 | 5.04 |
+| raytrace | 260 | 11.4 | 2.78 | 4.20 |
+| scimark_sor | 333 | 2.36 | 2.73 | 2.55 |
+| fannkuch | 19.6 | 4.48 | 2.38 | 2.62 |
+| spectral_norm | 230 | 6.84 | 2.24 | 2.37 |
+| scimark_sparse | 171 | 2.95 | 2.02 | 1.63 |
+| scimark_lu | 1078 | 10.2 | 2.01 | 2.47 |
+| go | 18.7 | 5.47 | 1.92 | 2.35 |
+| scimark_fft | 288 | 4.39 | 1.72 | 1.57 |
+| barnes_hut | 67.9 | 10.3 | 1.50 | 1.62 |
+| nbody | 21.1 | 2.21 | 1.44 | 1.57 |
+| pidigits | 4.59 | 3.51 | 0.89 | 0.87 |
+| scimark_monte_carlo | 48.6 | 2.36 | 0.37 | 0.38 |
+| **中位數** | **88.2** | **4.71** | **2.73** | **2.62** |
+| **幾何平均** | **79.4** | **6.45** | **2.46** | **2.71** |
 
 怎麼看這些數字：
 
-- 同一台機器（AMD Ryzen AI MAX+ 395），2027-01-01。重跑約有一成的差異。
+- 同一台機器（AMD Ryzen AI MAX+ 395），2027-01-02。重跑約有一成的差異。
 - 這 21 項是整套測試中純 Python 的程式。其餘約 100 項多半在測 C 函式庫、`asyncio`、樣板引擎和啟動時間，NoSorryPy 不會讓它們變快。
 - 型別由我們的推導工具觀察一次執行之後加上。CPython 和 PyPy 執行的是沒有改過的原版；PyPy 有 3 秒暖機。
 - 不含編譯時間。
+- C 用 `gcc -O3 -march=native` 編譯。`scimark_monte_carlo` 比 C 快，原因在 gcc：改用 clang（後端和 NoSorryPy 一樣是 LLVM）編譯同一份 C，時間就和我們相同。
 
 自己量（在下載的原始碼裡，並裝好 `pyperformance`）：
 
@@ -81,7 +82,7 @@ python benchmarks/pyperf/against_c.py
 
 **`binarytrees`** 會大量建立又丟棄小樹。C 版對每個節點各呼叫一次 `malloc` 和 `free`。NoSorryPy 證明整棵樹可以一起消失，一步就收回記憶體，原始碼沒有改。在 C 裡手動做同樣的事大約 1.2 ms，NoSorryPy 大約 2 ms。
 
-**我們輸在哪裡：** Numba 在 `collatz` 和 `levenshtein` 比較快。PyPy 沿著很長的物件鏈走時比較快：把一個 linked list 建好、反轉、加總（`b_linkedlist.py`，不在表中），它要 1.3 ms，NoSorryPy 2.3，C 2.2。PyPy 在部分官方程式也贏，例如 `deltablue`、`richards`、`scimark_sor`。`deltablue` 的物件互相指成環，又掛在模組變數上，只能交給 CPython 的垃圾回收。
+**我們輸在哪裡：** Numba 在 `collatz` 和 `levenshtein` 比較快。PyPy 沿著很長的物件鏈走時比較快：把一個 linked list 建好、反轉、加總（`b_linkedlist.py`，不在表中），它要 1.3 ms，NoSorryPy 1.5，C 2.2。PyPy 在三個官方程式也贏：`deltablue`、`richards`，以及差一點點的 `scimark_sor`。`deltablue` 的物件互相指成環，又掛在模組變數上，只能交給 CPython 的垃圾回收。
 
 關於其他幾種：
 

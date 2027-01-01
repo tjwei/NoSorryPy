@@ -84,6 +84,8 @@ class Emit:
         array = len(self.out) - 1
         for x, t in f.locals.items():
             w(f"  %{self.q('v_' + x)} = alloca {ty(t)}")
+        for k, t in enumerate(["i64", *map(mem, self.parts())] if self.parts() else ()):
+            w(f"  %ret.{k} = alloca {t}")
         for k, (x, t) in enumerate(f.params):
             w(f"  store {ty(t)} %in.{k}, ptr %{self.q('v_' + x)}")
         w(f"  br label %{f.blocks[0].name}")
@@ -92,6 +94,8 @@ class Emit:
             self.rare = b.cold
             for i in [*b.ins, b.term]:
                 getattr(self, "o_" + i.op, self.generic)(i)
+        if self.parts():
+            self.way_out()
         self.out[array] = "\n".join([f"  %array = alloca [{self.most} x ptr]"] * (self.most > 0) + [f"  %cells{n} = alloca [{k} x i64]" for n, k in self.room] + [f"  %cells_{x} = alloca [{k} x i64]" for x, k in self.shared] + [f"  %place{n} = alloca [{k + 2} x i64], align 16" for n, k in self.places.items()])
         self.out += self.colds
         w("}")
@@ -858,16 +862,34 @@ class Emit:
         elif t == NONE:
             self.w("  ret i64 0")
         else:
-            whole = res(t, True)
-            r = f"{{ i64 0, {', '.join(f'{mem(a.ty)} undef' for a in i.args)} }}"
+            self.w("  store i64 0, ptr %ret.0")
             for k, a in enumerate(i.args):
                 x = self.new(f"zext i1 {self.v(a)} to i8") if a.ty == BOOL else self.v(a)
-                r = self.new(f"insertvalue {whole} {r}, {mem(a.ty)} {x}, {k + 1}")
-            self.w(f"  ret {whole} {r}")
+                self.w(f"  store {mem(a.ty)} {x}, ptr %ret.{k + 1}")
+            self.w("  br label %ret.out")
 
     def o_reterr(self, i):
         t = self.f.ret
-        self.w("  ret ptr null" if self.f.entry else "  ret i64 1" if t == NONE else f"  ret {res(t, True)} {{ i64 1, {', '.join(f'{mem(x)} zeroinitializer' for x in (t[1:] if head(t) == 'rec' else [t]))} }}")
+        if self.f.entry or t == NONE:
+            self.w("  ret ptr null" if self.f.entry else "  ret i64 1")
+        else:
+            self.w("  store i64 1, ptr %ret.0")
+            for k, x in enumerate(self.parts()):
+                self.w(f"  store {mem(x)} zeroinitializer, ptr %ret.{k + 1}")
+            self.w("  br label %ret.out")
+
+    def parts(self):
+        t = self.f.ret
+        return [] if self.f.entry or t == NONE else t[1:] if head(t) == "rec" else [t]
+
+    def way_out(self):
+        """One way out for what is returned and for a failure, which puts the parts together: in a caller that gets a copy, LLVM can take them apart again, and sees
+        that nothing comes back to it from a failure"""
+        whole, r = res(self.f.ret, True), "undef"
+        self.w("ret.out:")
+        for k, x in enumerate(["i64", *map(mem, self.parts())]):
+            r = self.new(f"insertvalue {whole} {r}, {x} {self.new(f'load {x}, ptr %ret.{k}')}, {k}")
+        self.w(f"  ret {whole} {r}")
 
     def o_unreachable(self, i):
         self.w("  unreachable")

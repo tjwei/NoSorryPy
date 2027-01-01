@@ -230,6 +230,37 @@ Tests: `tests/test_region.py` has 24 shapes, some put together by hand because t
 
 `FASTPY_REGION=off` and `FASTPY_SOLO=off` turn it off.
 
+## References that are handed on: `hand`
+
+```python
+while c is not None:              # turns a linked list round
+    nxt = c.next
+    c.next = prev
+    prev = c
+    c = nxt
+```
+
+Python counts up and down four times in each round, and afterwards every count is as before. But `prev` is not read again before it gets another value, so its reference can go to `c.next` as it is. The same goes for `c` and `nxt`, and what `c.next` held goes to `nxt`.
+
+- **Theorem** (`library/hand.lean`): the count of an object is the number of variables and fields that hold it. This stays true if `p = q` empties `q` instead of counting; and if `q` is not read before it gets another value, the program sees the same objects.
+- **Premises** (checked by `core/hand.py`): `q` is not read again on any way, also not after an exception or where Python takes over; no address is in use that only `q` kept alive; and nobody can notice if the object goes earlier (no `__del__`).
+- **A parameter that walks along a chain** (`c = c.next`) becomes a variable of its own, so that the parameter itself stays what the caller holds. Then `borrow` applies.
+
+Tests: `tests/test_hand.py`, and random programs in `tests/fuzz_hand.py`, which overwrite freed memory and look for objects left behind. Several of the conditions cannot be seen to matter in these tests: taken out one at a time, nothing fails, because another condition rules the case out first. They stay, as they are what the theorem asks for.
+
+`FASTPY_HAND=off` turns it off.
+
+## A second copy of a loop: `twin`
+
+In `a[i][j]` of a class with its own `__getitem__`, each access looks again at the class, the size and the format of the data. They do not change in the loop, but the loop contains ways for the unexpected, such as an unknown class or a call into Python, and after those anything may have changed. So LLVM cannot move the checks out.
+
+Therefore the loop gets a twin. When something unexpected happens, the program goes on in the twin and does not come back. What is left of the first loop has no unknown calls.
+
+- **Theorem** (`library/twin.lean`): if each block of a program is a copy of a block of another one, and its jumps go to copies of where the jumps of the other go, both do the same, whichever copy is chosen.
+- **Also needed**: one common way out of each function, so that LLVM sees that a call that was put in place gave no error.
+
+`FASTPY_TWIN=off` turns it off.
+
 ## Variables that do not count: `borrow`
 
 `for m in self.items: ... m.next ...`: the object `m` points to is held by the list, so having `m` increment and decrement the count once more is wasted work. The compiler remembers **by which path a variable obtained it** (which variable, through which fields or the contents of which list). As long as nothing along this path is changed, the object cannot disappear, and the counting can be left out.

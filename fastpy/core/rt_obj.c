@@ -40,7 +40,9 @@ static i64 n_set_two(PyObject*o,i64 i,i64 j,i64 g,PyObject*x,i64 a,i64 b,i64 m,P
 static i64 n_set_part(PyObject*o,i64 i,i64 j,i64 g,PyObject*x,i64 a,i64 b,i64 st,i64 m){ return RT->nl_copyslice((NList*)o,i,j,(int)g,(NList*)x,a,b,st,(int)m)!=0; }
 static Ro n_binop(i64 k,PyObject*a,PyObject*b){ static binaryfunc f[]={PyNumber_Add,PyNumber_Subtract,PyNumber_Multiply,PyNumber_Remainder,PyNumber_And,PyNumber_Or,PyNumber_Xor,
     PyNumber_InPlaceAdd,PyNumber_InPlaceSubtract,PyNumber_InPlaceMultiply,PyNumber_InPlaceRemainder,PyNumber_InPlaceAnd,PyNumber_InPlaceOr,PyNumber_InPlaceXor}; return ro(f[k](a,b)); }
-static Rb n_rich(PyObject*a,PyObject*b,i64 op){ PyObject*r=PyObject_RichCompare(a,b,(int)op); if(!r) return BAD(Rb); int t=PyObject_IsTrue(r); Py_DECREF(r); return rb(t); }
+/* (Where neither class has an __eq__ or __ne__ of its own, only the address counts) */
+static Rb n_rich(PyObject*a,PyObject*b,i64 op){ if((op==Py_EQ||op==Py_NE)&&Py_TYPE(a)->tp_richcompare==PyBaseObject_Type.tp_richcompare&&Py_TYPE(b)->tp_richcompare==PyBaseObject_Type.tp_richcompare) return (Rb){0,(a==b)==(op==Py_EQ)};
+    PyObject*r=PyObject_RichCompare(a,b,(int)op); if(!r) return BAD(Rb); int t=PyObject_IsTrue(r); Py_DECREF(r); return rb(t); }
 static Rb n_contains(PyObject*o,PyObject*k){ return rb(PySequence_Contains(o,k)); }
 static Rb n_truth(PyObject*o){ if(o==Py_True) return (Rb){0,1}; if(o==Py_False||o==Py_None) return (Rb){0,0}; if(PyLong_CheckExact(o)) return (Rb){0,!_PyLong_IsZero((PyLongObject*)o)}; return rb(PyObject_IsTrue(o)); }
 static Ro n_format(PyObject*o,PyObject*spec){ return ro(PyObject_Format(o,spec)); }

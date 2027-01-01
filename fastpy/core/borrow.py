@@ -373,7 +373,7 @@ class Borrow:
                             self.before.setdefault(id(i), []).append(x)
                     elif check:
                         self.bad.add(x)
-            if i.err and (check or id(i.err) not in self.cold):
+            if i.err and (check or id(i.err) not in self.cold or self.there(i.err)[2]):     # (an `except` may go on with the loop)
                 out.append((i.err, dict(var), i))
             if i.dst is not None:
                 made[i.dst.n] = i
@@ -654,6 +654,37 @@ class Borrow:
             b.ins = out
 
 
+def walkers(f):
+    """A parameter that gets other values (`while c is not None: ... c = c.next`) becomes a variable of its own.  The parameter itself stays then what the caller gave, who holds it:
+    so there is something at the beginning of the chain."""
+    first, types = f.blocks[0].ins, dict(f.params)
+    stored = {i.mode for b in f.blocks for i in b.ins if i.op == "store"}
+    own = {}                                         # parameter -> the load at the beginning that gets a reference
+    uses = {}
+    for i in [*first, f.blocks[0].term]:
+        for a in i.args:
+            for x in a if isinstance(a, tuple) else (a,):
+                if isinstance(x, Temp):
+                    uses[x.n] = uses.get(x.n, 0) + 1
+    for k, i in enumerate(first[:-1]):               # (`y = c` looks nearly the same: but there the temporary goes into y)
+        if i.op == "load" and i.mode not in own and uses.get(i.dst.n) == 1 and i.mode in types and i.mode in stored and is_ref(i.dst.ty) and first[k + 1].op == "retain" and first[k + 1].args[0] is i.dst:
+            own[i.mode] = k
+    if not own or any(i.op in ("faddr", "gencall") or i.op == "store" and i.mode in own for i in first[:max(own.values()) + 2]):
+        return
+    if any(i.op not in ("load", "store") and type(i.mode) is str and i.mode in own for b in f.blocks for i in b.ins):
+        return                                       # (something else looks at the variable)
+    at = {id(first[k]) for k in own.values()}
+    for b in f.blocks:
+        for i in b.ins:
+            if i.op in ("load", "store") and i.mode in own and id(i) not in at:
+                i.mode += "$w"
+    for x, k in sorted(own.items(), key=lambda p: -p[1]):
+        f.locals[x + "$w"] = types[x]
+        first.insert(k + 2, Instr("store", [first[k].dst], None, x + "$w", line=first[k].line))
+        if x in f.owns:
+            f.owns.add(x + "$w")
+
+
 def borrow(funcs, table, classes):
     """-> {function: variables that are borrowed now}"""
     if not ON:
@@ -665,6 +696,7 @@ def borrow(funcs, table, classes):
     out = {}
     for n, f in funcs.items():
         if not f.entry and f.blocks:
+            walkers(f)
             got = Borrow(f, sums, quiet, forever).go()
             if got:
                 out[n] = got

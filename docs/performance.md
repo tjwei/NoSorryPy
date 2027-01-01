@@ -17,36 +17,37 @@ The same 21 results in numbers: times of C, smaller is better. The C programs do
 
 | Program | CPython 3.14 | PyPy 3.11 | NoSorryPy | Exact mode |
 |---|--:|--:|--:|--:|
-| meteor_contest | 46.6 | 22.5 | 6.14 | 6.02 |
-| chaos | 103 | 7.46 | 5.24 | 5.07 |
-| hexiom | 69.3 | 18.1 | 5.19 | 5.73 |
-| nqueens | 81.5 | 21.2 | 4.86 | 5.99 |
-| generators | 131 | 119 | 4.43 | 5.60 |
-| float | 35.7 | 4.54 | 3.77 | 3.72 |
-| deltablue | 27.4 | 2.29 | 3.34 | 3.47 |
-| scimark_sor | 378 | 2.42 | 3.27 | 3.43 |
-| richards_super | 105 | 3.07 | 3.15 | 5.02 |
-| richards | 89.7 | 2.70 | 3.06 | 4.59 |
-| raytrace | 273 | 10.2 | 2.77 | 3.54 |
-| fannkuch | 19.5 | 4.51 | 2.34 | 2.50 |
-| spectral_norm | 219 | 6.69 | 2.33 | 2.41 |
-| go | 18.0 | 5.41 | 1.94 | 2.40 |
-| scimark_lu | 1183 | 10.4 | 1.90 | 2.09 |
-| scimark_sparse | 157 | 2.94 | 1.83 | 1.75 |
-| scimark_fft | 268 | 4.38 | 1.69 | 1.58 |
-| barnes_hut | 66.7 | 9.79 | 1.49 | 1.58 |
-| nbody | 22.2 | 2.19 | 1.40 | 1.55 |
-| scimark_monte_carlo | 43.7 | 2.05 | 0.91 | 0.95 |
-| pidigits | 4.49 | 3.43 | 0.87 | 0.90 |
-| **Median** | **81.5** | **4.54** | **2.77** | **3.43** |
-| **Geometric mean** | **76.6** | **6.26** | **2.57** | **2.86** |
+| meteor_contest | 47.6 | 25.7 | 6.03 | 6.69 |
+| hexiom | 68.9 | 18.2 | 5.54 | 5.55 |
+| chaos | 107 | 7.51 | 5.23 | 5.01 |
+| nqueens | 88.2 | 21.1 | 5.11 | 6.03 |
+| generators | 150 | 125 | 4.74 | 4.85 |
+| deltablue | 31.4 | 2.35 | 3.21 | 3.11 |
+| richards | 95.1 | 2.74 | 3.16 | 4.52 |
+| float | 37.6 | 4.71 | 3.13 | 3.86 |
+| richards_super | 121 | 3.21 | 3.12 | 5.04 |
+| raytrace | 260 | 11.4 | 2.78 | 4.20 |
+| scimark_sor | 333 | 2.36 | 2.73 | 2.55 |
+| fannkuch | 19.6 | 4.48 | 2.38 | 2.62 |
+| spectral_norm | 230 | 6.84 | 2.24 | 2.37 |
+| scimark_sparse | 171 | 2.95 | 2.02 | 1.63 |
+| scimark_lu | 1078 | 10.2 | 2.01 | 2.47 |
+| go | 18.7 | 5.47 | 1.92 | 2.35 |
+| scimark_fft | 288 | 4.39 | 1.72 | 1.57 |
+| barnes_hut | 67.9 | 10.3 | 1.50 | 1.62 |
+| nbody | 21.1 | 2.21 | 1.44 | 1.57 |
+| pidigits | 4.59 | 3.51 | 0.89 | 0.87 |
+| scimark_monte_carlo | 48.6 | 2.36 | 0.37 | 0.38 |
+| **Median** | **88.2** | **4.71** | **2.73** | **2.62** |
+| **Geometric mean** | **79.4** | **6.45** | **2.46** | **2.71** |
 
 How to read this:
 
-- One machine (AMD Ryzen AI MAX+ 395), 2027-01-01. Repeated runs differ by about 10%.
+- One machine (AMD Ryzen AI MAX+ 395), 2027-01-02. Repeated runs differ by about 10%.
 - These 21 are the programs of the suite that are pure Python. The other 100 or so mostly measure C libraries, `asyncio`, template engines and start-up; NoSorryPy does not speed them up.
 - The types were added by our inference tool after watching one run. CPython and PyPy ran the untouched originals; PyPy got 3 seconds to warm up.
 - Compiling is not included.
+- C was compiled with `gcc -O3 -march=native`. That `scimark_monte_carlo` is faster than C says something about gcc: clang, which has LLVM as its back end like NoSorryPy, brings the same C program to our time.
 
 Do it yourself, in a clone with `pyperformance` installed:
 
@@ -81,7 +82,7 @@ Thirteen small programs, each with the same algorithm and the same data in every
 
 **`binarytrees`** makes and throws away many small trees. The C program calls `malloc` and `free` for each node. NoSorryPy proves that a whole tree can go at once, and takes its memory back in one step; the source is unchanged. C that does the same by hand takes about 1.2 ms, NoSorryPy about 2.
 
-**Where we lose:** Numba is faster at `collatz` and `levenshtein`. PyPy is faster at following long chains of objects: a linked list that is built, turned round and added up (`b_linkedlist.py`, not in the table) takes it 1.3 ms, NoSorryPy 2.3, C 2.2. PyPy also wins at some of the official programs, such as `deltablue`, `richards` and `scimark_sor`. In `deltablue`, objects point at each other in circles and hang on variables of the module, so that they are left to CPython's garbage collector.
+**Where we lose:** Numba is faster at `collatz` and `levenshtein`. PyPy is faster at following long chains of objects: a linked list that is built, turned round and added up (`b_linkedlist.py`, not in the table) takes it 1.3 ms, NoSorryPy 1.5, C 2.2. PyPy also wins at three of the official programs: `deltablue`, `richards` and, by a little, `scimark_sor`. In `deltablue`, objects point at each other in circles and hang on variables of the module, so that they are left to CPython's garbage collector.
 
 What to know about the others:
 
