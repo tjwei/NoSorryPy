@@ -96,22 +96,24 @@ static Rf c_q_truediv(i64 a,i64 b){ i64 m=1ll<<53; return b&&a>=-m&&a<=m&&b>=-m&
 static Ri c_q_f2i(f64 x){ return x>=-0x1p63&&x<0x1p63?(Ri){0,(i64)x}:BAD(Ri); }
 
 /* Functions of numbers only, which run without the GIL if Python has other threads (free.py).  Another thread may then keep it for 5 ms, so that it must be worth it:
-   gil_last has how long each function took the last time (0: it has not run). */
+   gil_last has how long each function took lately (0: it has not run). */
 enum { GIL_SITES=4096, GIL_WORTH=100000 };
 static i64 gil_last[GIL_SITES],gil_runs; static __thread PyThreadState*gil_state; static __thread i64 gil_since;
 static int gil_alone(void){ PyThreadState*t=PyInterpreterState_ThreadHead(PyInterpreterState_Get()); return !t||!PyThreadState_Next(t); }
 /* -> 0: it keeps the GIL; or when it let go of it */
-static int gil_always;
+static int gil_always; static i64 gil_again; static __thread int gil_done;      /* gil_again: how often a call failed without the GIL and ran again */
 static i64 c_gil_may(i64 k){ static int off=-1; if(off<0){ const char*e=getenv("FASTPY_FREE"); off=e&&!strcmp(e,"off")?1:e&&!strcmp(e,"always")?2:0; gil_always=off==2; }
-    gil_since=0; if(off==1||(off!=2&&gil_alone())) return 0;
+    gil_since=0; gil_done=0; if(off==1||(off!=2&&gil_alone())) return 0;
     i64 t=par_now(); if(off!=2&&gil_last[k]&&gil_last[k]<GIL_WORTH){ gil_since=t; return 0; } return t; }
+static void gil_note(i64 k,i64 t){ i64 old=gil_last[k]; t=old&&t<old?(t+old)/2:t; gil_last[k]=t>0?t:1; }      /* (a short call after a long one: the next may be long again) */
 static i64 c_gil_drop(i64 k){ i64 t=c_gil_may(k); if(t){ gil_runs++; gil_state=PyEval_SaveThread(); } return t; }
 /* The same in two steps, for a call that needs copies of what it is given: what is to be made between them must not take long compared to what the call does. */
 static i64 c_gil_ask(i64 k){ i64 t=c_gil_may(k); if(t) gil_since=t; return t; }
 static int gil_dear(i64 k,i64 ns){ return !gil_always&&gil_last[k]&&4*ns>gil_last[k]; }
 static i64 c_gil_go(void){ gil_since=0; gil_runs++; gil_state=PyEval_SaveThread(); return par_now(); }
 static void c_gil_undo(void){ own_end(); gil_since=par_now(); }
-static void c_gil_take(i64 k,i64 since){ i64 t=par_now()-since; own_end(); PyEval_RestoreThread(gil_state); gil_last[k]=t>0?t:1; stack_here(); }
-static void c_gil_kept(i64 k){ if(gil_since){ i64 t=par_now()-gil_since; gil_last[k]=t>0?t:1; } }
+static void c_gil_take(i64 k,i64 since){ i64 t=par_now()-since; own_end(); PyEval_RestoreThread(gil_state); gil_done=1; gil_note(k,t); stack_here(); }
+static void c_gil_kept(i64 k){ if(gil_done){ gil_done=0; gil_again++; } if(gil_since){ i64 t=par_now()-gil_since; gil_note(k,t); } }
 static PyObject*gil_count(PyObject*_,PyObject*a){ return PyLong_FromLongLong(gil_runs); }
+static PyObject*gil_lost(PyObject*_,PyObject*a){ return PyLong_FromLongLong(gil_again); }
 static PyObject*own_count(PyObject*_,PyObject*a){ return PyLong_FromLongLong(own_left); }

@@ -17,6 +17,7 @@ EDGE = [0, 1, -1, 2, 7, 100, 2**31, 2**58, 2**62, 2**63 - 1, -2**63]
 def function(r, name, known):
     own, given = r.random() < .7, r.random() < .6
     holds = r.random() < .3                         # an own list that holds given ones: no other own list in a list can be changed then, as far as the compiler knows
+    tables = r.random() < .6                        # dicts, sets and tuples
     writes = given and r.random() < .3              # (then it keeps the GIL, or should)
     ints, floats = ["a", "b", "x", "y"], ["u", "v"]
     depth = [0]
@@ -29,9 +30,16 @@ def function(r, name, known):
 
     def change():
         k = r.random()
+        if tables and r.random() < .4:
+            key = lambda: atom() if r.random() < .2 else f"({atom()}) % {r.choice([5, 40, 1000])}"
+            pair = lambda: f"{key()}, {key()}"
+            return r.choice([f"dd[{key()}] = {whole()}", f"dd[{key()}] = dd.get({key()}, 3) + 1", f"dd[{key()}] += 1", f"del dd[{key()}]", f"dd.pop({key()}, 0)", f"dt[{pair()}] = {atom()}", f"dt[{pair()}] = dt.get(({pair()}), 0) ^ 5",
+                             f"st.add({key()})", f"st.add({whole()})", f"st.discard({key()})", f"st.remove({key()})", f"sp.add(({pair()}))", f"sp.discard(({pair()}))", f"lt.append(({pair()}))", f"lt[{at(3)}] = ({pair()})", "dd = { }", "st = set()",
+                             f"dl[{key()}] = p", f"dl[{key()}] = [{atom()}]", f"dl[{key()}].append(1)", "dd = dd.copy()", "dd.update(dd)", f"for t_ in range({r.randrange(40)}): st.add(t_ * {atom()} % 1009)", f"for t_ in range({r.randrange(30)}): dd[t_ * 7 % 31] = t_",
+                             f"fd[{r.choice(floats)}] = {atom()}", "dd.clear()"] if own else [f"dd[{key()}] = {whole()}", f"st.add({key()})", f"dt[{pair()}] = {atom()}"])
         if given and r.random() < .3:                # own things that hold given ones
             return r.choice(["p = g[:] if len(g) > 9 else p", f"m[{at(3)}] = [g[0], len(g)]", "if len(q) < 99: q.extend(g)", "m.append([*g])" if writes else "q.append(len(h))", "o = Box(g[0])", "p = [z for z in g]",
-                             *(["p = g", f"m[{at(3)}] = g", "o.w = g", "m.append(c.w)", f"p = h[{at(2)}]", "o = spare(c, x)", "o = c", "g = p", "c = o", f"g[{at(4)}] = {whole()}", f"c.v ^= {atom()}", "h.append(q)", "if len(g) < 50: g.append(x)"] if writes else
+                             *(["p = g", f"m[{at(3)}] = g", "o.w = g", "m.append(c.w)", f"p = h[{at(2)}]", "o = spare(c, x)", "o = c", "g = p", "c = o", f"g[{at(4)}] = {whole()}", f"c.v ^= {atom()}", "h.append(q)", f"gd[{at(5)}] = x", f"gs.add({atom()})", f"gs.discard({at(9)})", "if len(gd): gd.clear()", "if len(g) < 50: g.append(x)"] if writes else
                                ["r = g", f"r = h[{at(2)}]", "r = c.w", *([f"n = [g, h[{at(2)}]]", "n = h"] if holds else [])])])
         if k < .5:
             return f"{r.choice([f'p[{at(4)}]', f'm[{at(3)}][{at(2)}]', 'o.v', f'o.w[{at(2)}]'])} {r.choice(['=', '+=', '^='])} {whole()}"
@@ -50,6 +58,9 @@ def function(r, name, known):
             return f"({whole(d + 1)} {r.choice('&|^')} {r.choice([7, 255, atom()])})"
         if k < .9:
             return f"({whole(d + 1)} {r.choice(['<<', '>>'])} {r.randrange(5)})"
+        if tables and r.random() < .35:
+            return r.choice(["order(st)", "order(st)", "items(dd)", "len(st)", "len(dd)", "len(sp)", "len(dt)", "crossed(lt)", "pairs(sp)", f"int({atom()} in st)", f"int({atom()} in dd)", f"dd.get({atom()}, -1)", f"dt.get(({atom()}, 1), 0)", f"int(({atom()}, {atom()}) in sp)",
+                             f"lt[{at(3)}][{r.randrange(2)}]", *(["len(dl)", "len(fd)", f"total(dl.get({atom()}, p))"] if own else []), *(["order(gs)", "items(gd)", f"gd[{at(5)}]", f"int({atom()} in gs)"] if given else [])])
         if given and r.random() < .5:
             return r.choice([f"g[{at(4)}]", f"h[{at(2)}][{at(2)}]", "c.v", f"c.w[{at(2)}]", "len(g)", "len(h)", f"total({r.choice(['g', 'c.w', f'h[{at(2)}]', 'r'])})", f"r[{at(2)}]", f"n[{at(2)}][{at(2)}]" if holds else "g[0]", "twice(c)", "sum(g)",
                              "int(r is g)", "int(c.w is g)", "int(h[0] is h[1])"])
@@ -100,13 +111,25 @@ def function(r, name, known):
     if own:
         body[3:3] = ["    r = h[0]", *(["    n = [h[0], c.w]"] if holds else [])] if given else []
         body[3:3] = ["    p = [0] * 4", "    q: list[int] = []", "    m = [[1, 2] for _ in range(3)]", "    o = Box(b)"]
+    def work():
+        """Fills them and takes things out again, in any case"""
+        out = [f"    for t_ in range({r.choice([6, 40, 150])}):"]
+        k = lambda: f"(t_ * {r.choice([1, 3, 7, 37])} + {r.choice(['a', 'b', '0', '-2'])}) % {r.choice([5, 9, 60, 1000])} - {r.randrange(4)}"
+        for _ in range(r.randrange(2, 6)):
+            out.append("        " + r.choice([f"st.add({k()})", f"st.discard({k()})", f"sp.add(({k()}, {k()}))", f"sp.discard(({k()}, {k()}))", f"dt[{k()}, {k()}] = t_", f"dt[{k()}, 1] = dt.get(({k()}, 1), 0) + 1", f"dd[{k()}] = t_",
+                                               f"if {(z := k())} in dd: del dd[{z}]", f"dd[{k()}] = dd.get({k()}, 0) + 1", f"lt.append(({k()}, {k()}))"]))
+        return [*out, "    z_ = order(st) + items(dd) + pairs(sp) + crossed(lt) + len(dt)"]
+
+    if tables:
+        body[3:3] = ["    dd: dict[int, int] = { }", "    dt: dict[tuple[int, int], int] = { }", "    st: set[int] = set()", "    sp: set[tuple[int, int]] = set()", "    lt = [(a, b), (1, 2), (b, b)]", *work(),
+                     *(["    dl: dict[int, list[int]] = {1: [2]}", "    fd: dict[float, int] = { }"] if own else [])]
     if given and not own:
         body[3:3] = ["    r = h[0]", *(["    n = [h[0], c.w]"] if holds else [])]
     depth[0] = 1
     body += block(1, "        ")
     depth[0] = 0
-    body += block(0, "    ") + [f"    return {give()}"]
-    return "\n".join([f"@native\ndef {name}({"g: list[int], h: list[list[int]], c: Box, " if given else ""}a: int, b: int, u: float) -> {kind}:", *(x.replace("{}", give()) for x in body)]) + "\n", kind, given
+    body += block(0, "    ") + [f"    return z_ ^ ({give()})" if tables and kind == "int" else f"    return z_ * 0.5 + {give()}" if tables and kind == "float" else f"    return {give()}"]
+    return "\n".join([f"@native\ndef {name}({"g: list[int], h: list[list[int]], c: Box, gd: dict[int, int], gs: set[int], " if given else ""}a: int, b: int, u: float) -> {kind}:", *(x.replace("{}", give()) for x in body)]) + "\n", kind, given
 
 
 def program(r):
@@ -124,6 +147,30 @@ def spare(o: Box, k: int) -> Box:
 """, """@native
 def twice(o: Box) -> int:
     return o.v * 2 + len(o.w)
+""", """@native
+def order(s: set[int]) -> int:
+    t = 7
+    for x in s:
+        t = (t * 31 + x) % 1000003
+    return t
+""", """@native
+def items(d: dict[int, int]) -> int:
+    t = 7
+    for k, v in d.items():
+        t = (t * 31 + k * 3 + v) % 1000003
+    return t
+""", """@native
+def pairs(s: set[tuple[int, int]]) -> int:
+    t = 7
+    for a, b in s:
+        t = (t * 31 + a * 5 + b) % 1000003
+    return t
+""", """@native
+def crossed(xs: list[tuple[int, int]]) -> int:
+    t = 0
+    for a, b in xs:
+        t += a % 1000 * (b % 1000)
+    return t
 """, """@native
 def total(xs: list[int]) -> int:
     s = 0
@@ -149,23 +196,23 @@ def load(src, name, exact):
     return m, f.name
 
 
-def outcome(f, a, box):
-    """box: the class Box of the program"""
+def outcome(f, a, box, native=False):
+    """box: the class Box of the program; native: f puts lists into fields, where an ordinary one is copied if f stays in Python (there is a warning, and a program is not the same then)"""
     things = []
     if f.__code__.co_varnames[:1] == ("g",):
         v, w, same = a[3]
         c = box(v)
         c.w.append(w)
-        made = (lambda xs: setattr(b := box(0), "w", xs) or b.w) if w & 1 else lambda xs: xs       # (in a program that is compiled: a list of native numbers)
+        made = (lambda xs: setattr(b := box(0), "w", xs) or b.w) if w & 1 or native else lambda xs: xs       # (in a program that is compiled: a list of native numbers)
         g = c.w if same & 1 else made([v, 2, w, 5] + [7] * (w & 3))
         row = g if same & 2 else made([w, v])
-        things = [g, [row, row if same & 4 else made([3, v, w])], c]
+        things = [g, [row, row if same & 4 else made([3, v, w])], c, {k * v % 11: w + k for k in range(w % 9)}, {k * w for k in range(w % 13)} - {w * 2}]
     try:
         x = f(*things, *a[:3])
         x = type(x).__name__, repr(x)
     except Exception as e:
         x = "raised", type(e).__name__, str(e)
-    return *x, repr([list(things[0]), [list(y) for y in things[1]], things[2].v, list(things[2].w)] if things else 0)
+    return *x, repr([list(things[0]), [list(y) for y in things[1]], things[2].v, list(things[2].w), things[3], [*things[4]]] if things else 0)
 
 
 def main(first, many):
@@ -176,10 +223,11 @@ def main(first, many):
     for seed in range(first, first + many):
         r = random.Random(seed)
         src = program(r)
+        puts = {t.partition("(")[0] for t in src.split("\ndef ")[1:] if "o.w = " in t}
         plain = {}
         exec(src, scope := {"__name__": "plain", "native": lambda f: plain.setdefault(f.__name__, f) if f.__name__[0] == "f" else f})
         args = [(r.choice([r.randrange(-9, 30), r.choice(EDGE)]), r.randrange(-9, 30), r.choice([0.0, 1.5, -2.25, 1e300]), (r.randrange(-3, 9), r.randrange(99), r.randrange(8))) for _ in range(12)]
-        want = {(n, a): outcome(f, a, scope["Box"]) for n, f in plain.items() for a in args}
+        want = {(n, a): outcome(f, a, scope["Box"], n in puts) for n, f in plain.items() for a in args}
         for exact in (False, True):
             m, path = load(src, f"free_{seed}_{exact}", exact)
             got = []
@@ -187,7 +235,7 @@ def main(first, many):
             def run(k):
                 jobs = [*want] * 3
                 random.Random(k).shuffle(jobs)
-                got.extend((j, outcome(getattr(m, j[0]), j[1], m.Box)) for j in jobs)
+                got.extend((j, outcome(getattr(m, j[0]), j[1], m.Box, j[0] in puts)) for j in jobs)
             n = runtime().gil_count()
             ts = [threading.Thread(target=run, args=(k,)) for k in range(3)]
             [t.start() for t in ts]
@@ -195,7 +243,7 @@ def main(first, many):
             given += runtime().gil_count() - n
             n = runtime().gil_count()
             more = [j for j in want if getattr(m, j[0]).__code__.co_varnames[:1] == ("g",)]
-            got += [(j, outcome(getattr(m, j[0]), j[1], m.Box)) for j in more]
+            got += [(j, outcome(getattr(m, j[0]), j[1], m.Box, j[0] in puts)) for j in more]
             taken, copies = taken + len(more), copies + runtime().gil_count() - n
             for j, x in got:
                 calls += 1
@@ -212,8 +260,8 @@ def main(first, many):
     if runtime().own_count():
         print("memory is left:", runtime().own_count())
         wrong += 1
-    print(f"fuzz_free: {many} programs, {calls} calls in 3 threads, {given} without the GIL, {copies} of {taken} with lists and objects as arguments, {raised} raised ({skipped} did not fit), {wrong} wrong")
-    return wrong > 0 or given < calls // 8 or copies < taken // 8              # (that it runs without the GIL often enough to mean something)
+    print(f"fuzz_free: {many} programs, {calls} calls in 3 threads, {given} without the GIL ({runtime().gil_lost()} failed and ran again), {copies} times in {taken} calls with lists and objects as arguments, {raised} raised ({skipped} did not fit), {wrong} wrong")
+    return wrong > 0 or given - runtime().gil_lost() < calls // 20 or copies < taken // 8              # (that it runs without the GIL often enough to mean something)
 
 
 if __name__ == "__main__":

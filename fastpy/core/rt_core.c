@@ -11,6 +11,7 @@
 #include "internal/pycore_pyerrors.h"
 #include "internal/pycore_unicodeobject.h"
 #include "internal/pycore_tuple.h"
+#include "internal/pycore_long.h"
 #include "frameobject.h"
 #include <elf.h>
 #include <sys/mman.h>
@@ -22,7 +23,7 @@
 #include "internal/pycore_function.h"
 #include "internal/pycore_typeobject.h"
 typedef uint32_t u32; static RTApi *RT;
-typedef struct { i64 e; i64 v; } Ri; typedef struct { i64 e; f64 v; } Rf; typedef struct { i64 e; PyObject *v; } Ro;
+typedef struct { i64 e; i64 v; } Ri; typedef struct { i64 e; uint8_t v; } Rb; typedef struct { i64 e; f64 v; } Rf; typedef struct { i64 e; PyObject *v; } Ro;
 #define BAD(T) ((T){1,0})
 /* The part of the stack that may be used, and its size, of the thread that entered compiled code last.  Python may have gone on with another thread meanwhile: then
    the address of a frame is not in there, and too_deep looks for the stack of this one. */
@@ -145,7 +146,7 @@ static PyObject*make(PyObject*_,PyObject*a){ unsigned long long p; const char*n;
     PyMethodDef*d=PyMem_Calloc(1,sizeof*d); if(!d) return PyErr_NoMemory(); d->ml_name=strdup(n); d->ml_meth=(PyCFunction)(uintptr_t)p; d->ml_flags=METH_FASTCALL; return PyCFunction_New(d,NULL); }
 static PyObject*init(PyObject*_,PyObject*a){ O p,f; if(!PyArg_ParseTuple(a,"OO!",&p,&PyFunction_Type,&f)) return NULL; RT=PyLong_AsVoidPtr(p); if(!RT||py_init(f)) return NULL; Py_RETURN_NONE; }
 static PyObject*big_test(PyObject*,PyObject*);
-static PyMethodDef mm[]={{"par_count",par_count,METH_NOARGS},{"gil_count",gil_count,METH_NOARGS},{"own_count",own_count,METH_NOARGS},{"big",big_test,METH_VARARGS},{"set_tested",set_tested,METH_NOARGS},{"make",make,METH_VARARGS},{"init",init,METH_VARARGS},{"module",module_,METH_VARARGS},{"attach",attach,METH_VARARGS},{"often",often,METH_VARARGS},{"adopt",adopt,METH_O},{"make_inner",(PyCFunction)(void*)make_inner,METH_FASTCALL},{"cell_value",(PyCFunction)(void*)cell_value_,METH_FASTCALL},{"unseen",(PyCFunction)(void*)unseen,METH_FASTCALL},{"into",(PyCFunction)(void*)into,METH_FASTCALL},{"quietly",(PyCFunction)(void*)quietly,METH_FASTCALL},{"image",image,METH_VARARGS},{"poke_addresses",poke_addresses,METH_VARARGS},{"init2",init2,METH_O},{"poke",poke,METH_VARARGS},{"is_compiled",is_compiled,METH_O},{"attached",attached,METH_NOARGS},{0}};
+static PyMethodDef mm[]={{"par_count",par_count,METH_NOARGS},{"gil_count",gil_count,METH_NOARGS},{"gil_lost",gil_lost,METH_NOARGS},{"own_count",own_count,METH_NOARGS},{"big",big_test,METH_VARARGS},{"set_tested",set_tested,METH_NOARGS},{"make",make,METH_VARARGS},{"init",init,METH_VARARGS},{"module",module_,METH_VARARGS},{"attach",attach,METH_VARARGS},{"often",often,METH_VARARGS},{"adopt",adopt,METH_O},{"make_inner",(PyCFunction)(void*)make_inner,METH_FASTCALL},{"cell_value",(PyCFunction)(void*)cell_value_,METH_FASTCALL},{"unseen",(PyCFunction)(void*)unseen,METH_FASTCALL},{"into",(PyCFunction)(void*)into,METH_FASTCALL},{"quietly",(PyCFunction)(void*)quietly,METH_FASTCALL},{"image",image,METH_VARARGS},{"poke_addresses",poke_addresses,METH_VARARGS},{"init2",init2,METH_O},{"poke",poke,METH_VARARGS},{"is_compiled",is_compiled,METH_O},{"attached",attached,METH_NOARGS},{0}};
 static struct PyModuleDef md={PyModuleDef_HEAD_INIT,"_rtcore",NULL,-1,mm};
 PyMODINIT_FUNC PyInit__rtcore(void){
     find_small(); set_test(); rand_test();

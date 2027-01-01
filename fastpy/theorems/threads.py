@@ -17,7 +17,7 @@ from io import open  # (a program may have put something else in builtins)
 import os
 
 from ..core import ir
-from ..core.ir import BOOL, FLOAT, INT, NONE, OBJ, Const, Temp
+from ..core.ir import BOOL, ENT, FLOAT, INT, NONE, OBJ, Const, Temp
 from ..core.parallel import COUNTING, FINE, RUNTIME
 from .rules import HOME
 
@@ -25,14 +25,17 @@ OWN, FIXED, GIVEN, COMMON = "own", "fixed", "given", "common"
 NUMBERS = (INT, FLOAT, BOOL)
 MODULE = "<module>"
 # runtime functions on own lists and objects that have a twin which needs no GIL (rt_own.c)
-TWINS = {"list_new": "o_list_new", "list_repeat": "o_list_repeat", "list_grow": "o_list_grow", "pop": "o_pop", "extend": "o_extend", "new": "o_new"}
+TWINS = {"list_new": "o_list_new", "list_repeat": "o_list_repeat", "list_grow": "o_list_grow", "pop": "o_pop", "extend": "o_extend", "new": "o_new", "tuple": "o_tuple",
+         **{x: "o_" + x for x in ("dict_new", "dict_clear", "dict_copy", "dict_update", "nd_find", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_new", "set_add", "set_has", "set_del", "set_next", "set_len",
+                                  "pd_key", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool")}}
 PLACES = {"place", "vacant", "fresh"}                # objects on the stack (stack.py)
-LOOKS = {"lget", "llen", "lcap", "fget", "isnull", "copy", "same", "chkty", "typeis", "select", "index", "raiseif"}
-SETS = {"lset", "lsetlen", "fset"}
-GROWS = {"list_grow", "pop", "extend"}               # of TWINS: change their first operand
+LOOKS = {"nfind", "eat", "ecount", "elive", "ekey", "eget", "tget", "lget", "llen", "lcap", "fget", "isnull", "copy", "same", "chkty", "typeis", "select", "index", "raiseif"}
+SETS = {"lset", "lsetlen", "fset", "eset"}
+GROWS = {"list_grow", "pop", "extend", "dict_clear", "dict_update", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_add", "set_del"}              # of TWINS: change their first operand
+FINDS = {"nd_find", "set_has", "set_next", "set_len", "pd_key", "unbox_int", "unbox_float", "unbox_bool"}      # of TWINS: only read
 VIEWS = {"blen", "bget", "bslice"}                   # of buffers
-WORDS = {"str": "a string", "bytes": "a bytes object", OBJ: "an object of any type", "list": "a list that holds other things than numbers and lists of them", "dict": "a dict", "set": "a set",
-         "frozenset": "a frozenset", "opt": "a value that can be None", "obj": "an object of a class with other fields than numbers and lists of them, or with a __del__",
+WORDS = {"str": "a string", "bytes": "a bytes object", OBJ: "an object of any type", "list": "a list of things that are not known well enough", "dict": "a dict with such keys or values", "set": "a set of such things",
+         "frozenset": "a frozenset", "opt": "a value that can be None", "obj": "an object of a class that has a __del__, or fields of other types than those that are possible here",
          "array": "an array", "fn": "a function", "any": "a value of unknown type", "buf": "a buffer", "tuple": "a tuple", "sub": "a part of a list"}
 
 
@@ -40,10 +43,19 @@ def words(t):
     return "a variable of the module, which other threads see" if type(t) is tuple and t[:2] == ("obj", MODULE) else WORDS.get(ir.head(t), "a Python object")
 
 
+def data(t):
+    """Numbers, and tuples of them: nothing can change them"""
+    return t in NUMBERS or ir.is_tuple(t) and len(t) > 1 and all(map(data, t[1:]))
+
+
 def own_type(t, classes, seen=()):
     """Can all of an object of this type be made, kept and freed without Python?"""
     if ir.head(t) == "list" and type(t) is tuple:
         return t[1] in NUMBERS or own_type(t[1], classes, seen)
+    if ir.is_tuple(t) or ir.head(t) == "set" and type(t) is tuple:
+        return data(t) if ir.is_tuple(t) else data(t[1])
+    if ir.head(t) == "dict" and type(t) is tuple:
+        return data(t[1]) and ir.dict_kinds(t) != "OO" and (t[2] in NUMBERS or own_type(t[2], classes, seen))
     if ir.head(t) == "obj" and type(t) is tuple and t[1] != MODULE and t[1] in classes and t[1] not in seen:
         return all("__del__" not in c.methods and all(u in NUMBERS or own_type(u, classes, (*seen, t[1])) for _, u in c.fields.values())
                    for x in classes[t[1]].below() for c in x.mro())
@@ -51,8 +63,8 @@ def own_type(t, classes, seen=()):
 
 
 def parts(t):
-    """t, and the types of what is in the list t"""
-    return {t} | (parts(t[1]) if type(t) is tuple and t[0] == "list" and ir.is_ref(t[1]) else set())
+    """t, and the types of what is in the list or dict t"""
+    return {t} | (parts(t[1 if t[0] == "list" else 2]) if type(t) is tuple and t[0] in ("list", "dict") and ir.is_ref(t[1 if t[0] == "list" else 2]) else set())
 
 
 class Given:
@@ -103,7 +115,7 @@ class Given:
             return self.at.setdefault((n, m), x) if x else None
         elif o == "load":
             x = self.at.get((n, m))
-        elif o in SETS or o == "rt" and m in TWINS:
+        elif o in SETS or o == "rt" and m in TWINS and m not in FINDS or o == "vrt":
             if x:                                    # (also when it is the one that is changed: that is refused, see Look)
                 for a in i.args:
                     if self.of(n, a):
@@ -129,6 +141,7 @@ class Look:
                     self.no(0, f"it gets '{x}' from outside ({WORDS.get(ir.head(t), 'an object') if not ir.is_list(t) else 'a list'}), which another thread may use as well")
             if f.ret not in (*NUMBERS, NONE):
                 self.no(0, "it gives back an object, which Python has to make")
+        self.module = {i.dst.n for b in f.blocks for i in b.ins if i.op == "konst"}
         line = 0
         for b in f.blocks:
             found = []
@@ -154,7 +167,11 @@ class Look:
     def holds(self, v, type_=False):
         """Checks that the operand v is a number, or a reference to an own object (type_: or to a type)"""
         t = getattr(v, "ty", None)
-        if isinstance(v, Const) and (v.v is None or t in NUMBERS or t == ir.CSTR) or t in (*NUMBERS, NONE, None) or t == OBJ and type_:
+        if isinstance(v, Const) and (v.v is None or t in NUMBERS or t == ir.CSTR) or t in (*NUMBERS, NONE, None, ENT) or t == OBJ and type_:
+            return
+        if t == OBJ and isinstance(v, Temp):         # a number in an object, or a tuple of them: nothing else can have made it, if it is not one of the module
+            if v.n in self.module:
+                raise Common(f"it uses {words(t)} of the module")
             return
         if isinstance(v, Const) or not own_type(t, self.classes) and not ir.is_buf(t):
             raise Common(f"it uses {words(t)}")
@@ -178,7 +195,7 @@ class Look:
             self.holds(d, o == "rt" and m == "new")
         if o in ("load", "store"):                   # (variables)
             t = self.f.locals.get(m, dict(self.f.params).get(m))
-            if t is not None and t not in (*NUMBERS, NONE) and not own_type(t, self.classes) and not ir.is_buf(t):
+            if t is not None and t not in (*NUMBERS, NONE, ENT, OBJ) and not own_type(t, self.classes) and not ir.is_buf(t):
                 raise Common(f"it uses {words(t)}")
             return none
         if o in ("retain", "release", "stackcheck"):
@@ -189,7 +206,11 @@ class Look:
             return write
         if first and (o in SETS or o == "rt" and m in GROWS or o == "bset"):
             raise Common(f"it changes '{first}', or something in it, which it gets from outside, where another thread may use it as well")
-        if o in SETS or o == "rt" and m in TWINS:
+        if o == "rt" and m == "set_new" and not (isinstance(i.args[0], Const) and i.args[0].v is None):
+            raise Common("it makes a set out of something else")
+        if o == "rt" and m in FINDS:
+            return looks, set(), set()
+        if o in SETS or o == "rt" and m in TWINS or o == "vrt" and m == "tuple":
             refs = [a for a in i.args[1:] if ir.is_ref(getattr(a, "ty", None))]
             return {*looks, (True, OWN)}, {(OWN, OWN)} if refs else set(), set()
         if o in LOOKS or o in VIEWS:

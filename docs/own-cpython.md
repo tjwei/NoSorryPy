@@ -140,4 +140,6 @@
 
 跑官方測試時，暫存目錄的路徑要短：太長會讓 `multiprocessing` 的 `test_forkserver_requires_writeable_tempdir` 失敗，直譯也一樣。
 
+安裝後另外跑 `tests/test_free_calls.py` 與 `tests/test_free.py`：CPython 的內部函數是否需要 GIL，小版本之間也會改。
+
 步驟：改 `cpython/build.sh` 的版本與雜湊，比對 `Python/bytecodes.c` 的差異，建在另一個目錄測試，通過後才換掉 `own`。

@@ -364,7 +364,7 @@ RT = {
 }
 # (type of the first argument or None, result, can raise): f(first, n, array of n objects).  Results are new references.
 VRT = {
-    "tuple": (None, OBJ, True), "concat": (None, STR, True),     # concat: strings, and ints as decimal numbers
+    "tuple": (None, OBJ, True), "o_tuple": (None, OBJ, True), "concat": (None, STR, True),     # concat: strings, and ints as decimal numbers
     "method": (OBJ, OBJ, True),                      # name, then the object and its arguments
     "call": (OBJ, OBJ, True), "resume": (OBJ, OBJ, True), "print": (None, NONE, True),
     "call_kw": (OBJ, OBJ, True), "method_kw": (OBJ, OBJ, True),        # names of the last arguments, then the function, or the name and the object
@@ -379,6 +379,9 @@ VRT = {
 # the same without exceptions: these only fail (parallel.py)
 QUIET = {"pow_i": "q_pow_i", "pow_f": "q_pow_f", "shl": "q_shl", "truediv": "q_truediv", "f2i": "q_f2i", "math": "q_math"}
 RT.update({q: RT[n] for n, q in QUIET.items()})
+for _n in ("dict_new", "dict_clear", "dict_copy", "dict_update", "nd_find", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_new", "set_add", "set_has", "set_del", "set_next", "set_len",
+           "pd_key", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool"):
+    RT["o_" + _n] = RT[_n]                           # rt_own.c
 MATH = ["sin", "cos", "tan", "exp", "log", "atan", "asin", "acos", "sinh", "cosh", "tanh", "log2", "log10"]
 ANY = ("any",)
 EXC = ["OverflowError", "ZeroDivisionError", "IndexError", "RecursionError", "ValueError", "UnboundLocalError", "AssertionError",

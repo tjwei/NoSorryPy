@@ -1,6 +1,7 @@
 """Functions of numbers run without the GIL when there are other threads: the same answers and exceptions, and others go on meanwhile"""
 import array
 import os
+import resource
 import sys
 import threading
 import time
@@ -347,6 +348,116 @@ expect(f"a list that holds itself: {outcome(evens, around, 1)}", outcome(evens, 
 expect("nothing in it", outcome(even, [], 3) == ("IndexError", "list index out of range") and evens([], 3) == 0)
 t.join()
 expect(f"all copies are gone: {runtime().own_count()}", runtime().own_count() == 0)
+
+
+# tables that a call makes for itself, and that it is given
+@native
+def walk(n: int, seed: int) -> int:
+    """A set in the order of Python, after many changes, and dicts"""
+    s: set[int] = set()
+    at: dict[tuple[int, int], int] = {}
+    rows: dict[int, list[int]] = {}
+    x = seed
+    for i in range(n):
+        x = (x * 1103515245 + 12345) % 2147483648
+        k = (x >> 8) % 3000 - 1500
+        if i % 3 == 2:
+            s.discard(k)
+        elif i % 50 == 1:
+            s.add(k << 40)
+        else:
+            s.add(k)
+        at[k % 50, i % 7] = at.get((k % 50, i % 7), 0) + i
+        if k in rows:
+            rows[k].append(i)
+        else:
+            rows[k] = [i]
+        if len(rows) > 2000:
+            del rows[k]
+    t = len(s)
+    for v in s:
+        t = (t * 31 + v) % 1000000007
+    for (a, b), c in at.items():
+        t = (t * 31 + a * 7 + b + c) % 1000000007
+    for k, r in rows.items():
+        t = (t * 31 + k + len(r) + r[0]) % 1000000007
+    return t
+
+
+@native
+def same_all(d: dict[int, int], s: set[int], rounds: int) -> int:
+    """How many values of d are different from that of 0, and is s as big as d[0] says?"""
+    t = 0
+    for k in range(rounds):
+        for v in d.values():
+            t += v ^ d[0]
+        t += 0 if len(s) == d[0] else 1
+    return t
+
+
+@native
+def alike(n: int) -> int:
+    """Keys that are different and have the same hash: -1 and -2, and v and v + 2**61 - 1; and a dict where much is deleted"""
+    d: dict[tuple[int, int], int] = {}
+    s: set[tuple[int, int]] = set()
+    u: set[int] = set()
+    for i in range(n):
+        for k in range(-3, 3):
+            d[k, i] = k
+            s.add((i, k))
+            u.add(k + i % 2 * 2305843009213693951)
+    t = len(d) * 1000003 + len(s) * 1009 + len(u)
+    for (a, b), c in d.items():
+        t += a ^ c
+    e: dict[int, int] = {}
+    for i in range(n * 8):
+        k = i * i % 97
+        if i % 3 and k in e:
+            del e[k]
+        else:
+            e[k] = e.get(k, 0) + i
+            t += e[k] * 7 % 31
+    return t * 100 + len(e)
+
+
+@native
+def rubbish(n: int) -> int:
+    """Makes much that is not used for long"""
+    t = 0
+    for i in range(n):
+        xs = [i] * 1000
+        d = {i: xs}
+        s = {(i, 1)}
+        t += len(d[i]) + len(s)
+    return t
+
+
+def plain_walk(n, seed):
+    return WALK["walk"](n, seed)
+
+
+WALK = {}
+source = open(__file__).read()
+exec(source[source.index("def walk("):source.index("def plain_walk(")].replace("@native", ""), WALK)
+walk(1, 1)                                           # (compiled now: until then, threads run it in Python)
+want = [plain_walk(n, n) for n in (0, 10, 3000, 40000)]
+n = runs()
+with ThreadPoolExecutor(4) as ex:
+    for got in ex.map(lambda _: [walk(n, n) for n in (0, 10, 3000, 40000)], range(6)):
+        expect(f"tables: {got} {want}", got == want)
+expect(f"without the GIL: {runs() - n}", runs() - n >= 10)
+both = [dict.fromkeys(range(500), k) for k in range(30)], [set(range(k)) for k in range(30)]
+alike(1), rubbish(1)
+n = runs()
+with ThreadPoolExecutor(2) as ex:
+    expect("the same hash", list(ex.map(alike, [2000] * 4)) == [WALK["alike"](2000)] * 4)
+    before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    expect("much rubbish", list(ex.map(rubbish, [100000] * 2)) == [100100000] * 2)
+    used = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before
+    expect(f"it goes away at once: {used >> 10} MB", used < 100 << 10)
+expect(f"without the GIL: {runs() - n}", runs() - n >= 5)
+expect("given tables", same_all(both[0][7], both[1][7], 5000) == 0 and same_all(both[0][7], both[1][8], 3) == 3)
+expect(f"all of them are gone: {runtime().own_count()}", runtime().own_count() == 0)
 
 
 # two threads that each run native code which calls Python, which calls native code: the limit of one stack is not that of the other

@@ -388,8 +388,8 @@ class Quiet:
                     continue
                 if i.op in COUNTING and not (self.own and i.op == "retain"):
                     continue
-                if self.own and (i.op == "call" or i.op == "rt" and i.mode in self.own):
-                    n.ins.append(Instr(i.op, [arg(a) for a in i.args], arg(i.dst) if i.dst else None, self.own.get(i.mode) if i.op == "rt" else i.mode + "$o", self.fail if i.err is not None else None, i.line))
+                if self.own and (i.op == "call" or i.op in ("rt", "vrt") and i.mode in self.own):
+                    n.ins.append(Instr(i.op, [arg(a) for a in i.args], arg(i.dst) if i.dst else None, self.own.get(i.mode) if i.op != "call" else i.mode + "$o", self.fail if i.err is not None else None, i.line))
                     continue
                 m = QUIET.get(i.mode, i.mode) if i.op == "rt" else i.mode + "$q" if i.op == "call" else i.mode
                 err = self.fail if i.err is not None else None

@@ -18,6 +18,7 @@ def expect(what, good):
 
 SRC = '''from fastpy import buffer, native
 total: int = 0
+PAIR: tuple[int, int] = (1, 2)
 @native
 class Acc:
     n: int
@@ -124,6 +125,37 @@ def sets(xs: buffer[float]) -> None:
 def words(d: dict[str, int]) -> int:
     return len(d)
 @native
+def tables(n: int, d: dict[int, int], s: set[int]) -> int:
+    e: dict[tuple[int, int], float] = {}
+    t: set[tuple[int, int]] = set()
+    for i in range(n):
+        e[i % 3, d.get(i, 0)] = i * 0.5
+        if i in s:
+            t.add((i, i))
+    return len(e) + len(t)
+@native
+def dict_changes(d: dict[int, int]) -> int:
+    d[1] = 2
+    return 0
+@native
+def set_changes(s: set[int]) -> int:
+    s.discard(1)
+    return 0
+@native
+def in_dict(xs: list[int]) -> int:
+    d = {1: xs, 2: [1]}
+    d[2][0] = 5
+    return 0
+@native
+def constant(k: int) -> int:
+    xs = [(k, 1)]
+    xs.append(PAIR)
+    return len(xs)
+@native
+def text_keys(n: int) -> int:
+    d: dict[str, int] = {}
+    return len(d)
+@native
 def gives(n: int) -> list[int]:
     return [n]
 @native
@@ -150,7 +182,7 @@ def text(n: int) -> int:
     return len(str(n))
 '''
 WANT = {"numbers": None, "objects": None, "nested": None, "recursive": None, "through": None, "takes": None, "changes": "it changes 'xs'", "row": "it changes 'm'", "kept": "it changes 'xs'", "looks": None, "back": "it changes 'a'", "through_changes": "it changes 'xs'", "swapped": "it changes 'xs'", "views": None, "sets": "", "table": None,
-        "words": "a dict", "gives": "gives back an object", "prints": "", "module": "variable of the module",
+        "words": "a dict", "tables": None, "dict_changes": "it changes 'd'", "set_changes": "it changes 's'", "in_dict": "it changes 'xs'", "constant": "", "text_keys": "", "gives": "gives back an object", "prints": "", "module": "variable of the module",
         "loud": "__del__", "link": "", "deep": "(in 'prints')", "text": "a string"}
 p = claims.read(SRC, "x.py")
 good = []
