@@ -2,14 +2,31 @@
 
 **English** | [繁體中文](README.zh-TW.md)
 
-### Python you already write. Speed close to C. Proof, not promises.
+### Python you already write. Built on proof. Nothing to be sorry about.
 
-- 🚀 **One line, native speed.** Add `@native` to an annotated function. Official benchmarks run in a median of 2.5 times the time of C, where CPython takes 85 times.
+**No Sorry** has two meanings:
+
+- **No `sorry` in the proofs.** In the proof assistant Lean, `sorry` stands for a proof that somebody left out. Our theorem library has none.
+- **No more "sorry, that's Python".** Python is a pleasure to write, but you pay for it: it is slow, its types are only comments, and its threads take turns. We want to keep the pleasure and mend the rest.
+
+## The principles
+
+1. **Proof is the foundation.** The compiler may use a fact about your program only if the fact is proved, or tested while the program runs.
+2. **One idea for everything.** Optimisation, type checking, compiler modes and thread safety are not separate machines. Each is a statement about the program: "these two loops give the same result", "this number fits", "this function changes nothing". To compile is to find out which of them hold.
+3. **Nothing rests on hope.** "Not proved" is an answer too. The compiler then takes the slower, safe way, or tells you which line is in the way. A premise that you state is tested, never just believed.
+4. **It grows by theorems.** A new optimisation is a new theorem with its proof, which a person or an AI can write and Lean checks. The compiler itself need not change.
+5. **It stays Python.** The same syntax, objects and libraries. What is not compiled, CPython runs.
+
+These are what we build by. Not every part is there yet: [what exactly is proved today](docs/checking-and-proving.md#what-proved-means-here).
+
+## What follows from them
+
+- 🚀 **Speed close to C.** Add `@native` to an annotated function. Official benchmarks run in a median of 2.5 times the time of C, where CPython takes 85 times.
 - 🧵 **Plain threads, all your cores.** Functions that are proved thread-safe run without the GIL. No locks to add, no second version of Python to install.
 - 🛡️ **Never a silently wrong number.** A native integer that does not fit raises an error, or switch to `exact` and get Python's big integers.
-- 📐 **No `sorry`.** In Lean, `sorry` marks a proof that somebody skipped. Here, what is not proved is not used: the compiler takes the safe way instead.
+- 🔎 **Types that count.** An annotation decides how a value is stored, and the compiler checks it against the code before anything runs.
 
-**A Python compiler that proves before it optimises.** You write ordinary Python with type annotations. NoSorryPy turns it into machine code, and checks what it is allowed to assume: that a number fits, that a function changes nothing, that threads cannot disturb each other. What it cannot prove, it does the safe way.
+It looks like this:
 
 ```python
 from fastpy import native          # still called fastpy
@@ -125,7 +142,7 @@ wrong.py:13:7: error[call]: 'area' takes 1 positional argument, but 2 are given
 
 NoSorryPy runs inside CPython 3.14: the same objects, the same libraries, and you can compile one function of a program or all of it. The optimiser uses a small library of theorems, such as "these two loops give the same result". Lean checks them.
 
-The name comes from Lean, where `sorry` stands for a proof that somebody left out. Our library has none. This does **not** mean that the whole compiler is verified: the translation to machine code is tested, not proved. [What exactly is proved](docs/checking-and-proving.md#what-proved-means-here)
+That there is no `sorry` in the library does **not** mean that the whole compiler is verified: the translation to machine code is tested, not proved. [What exactly is proved](docs/checking-and-proving.md#what-proved-means-here)
 
 ## Install
 

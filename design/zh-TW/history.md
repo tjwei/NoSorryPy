@@ -78,6 +78,7 @@
 - `set` 的運算、方法與 `pop` 也能不拿 GIL 執行。測試時發現：只要函數把收到的一般 list 或 dict 傳給任何方法（`out.extend(xs)`、`s.union(d)`），整個函數原本都留給 Python，答案正確但沒有變快。現在由機器碼執行。
 - 不拿 GIL 的呼叫裡，數字物件改從整塊記憶體切出。一個用集合運算的搜尋，單執行緒從 421 降到 258 ms（CPython 379），8 個執行緒 78 ms。
 - 隨機程式找到一個錯誤答案：`f(*xs, g(xs))` 與 `f(**d, k=g(d))` 留給 Python 執行時，`xs` 和 `d` 到 `g` 執行完才展開。已修正，見 `tests/test_star_order.py`。
+- README 改從核心原理講起：以證明為基底，所有模式、檢查、最佳化都是要證明的敘述；速度、多執行緒、不算錯數字是由此得到的結果。「No Sorry」也指把 Python 讓人覺得抱歉的地方補起來。
 - 以 NoSorryPy 為名公開，授權是 Apache License 2.0。考慮過的名字還有 ProofPy 與 LemmaPy，後者已經有人使用。
 - 文件分成兩部分：[給使用者的](../../docs/zh-TW/README.md)，以及這些紀錄。
 

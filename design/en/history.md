@@ -78,6 +78,7 @@ These came up in discussion, and everything else follows from them.
 - Set operations, set methods and `pop` without the GIL. While testing them: a function that gave an ordinary list or dict to any method (`out.extend(xs)`, `s.union(d)`) had been left to Python as a whole, with the right answer but no gain. Now machine code runs it.
 - Numbers in objects are cut from larger pieces of memory in a call without the GIL. A search with set operations went from 421 to 258 ms on one thread (CPython: 379), and takes 78 ms on eight.
 - A wrong answer, found by random programs: in `f(*xs, g(xs))` and `f(**d, k=g(d))`, when the call is left to Python, `xs` and `d` were taken apart only after `g` had run. Fixed; `tests/test_star_order.py`.
+- The README starts from the principles: proof as the foundation, and every mode, check and optimisation a statement to be proved. Speed, threads and safe numbers are what follows. "No Sorry" also means mending what one has to apologise for in Python.
 - Published as NoSorryPy under the Apache License 2.0. Other names considered were ProofPy and LemmaPy; the second was taken.
 - The documentation was divided: [for users](../../docs/README.md), and these notes.
 
