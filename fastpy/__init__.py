@@ -18,7 +18,13 @@ import os
 import sys
 
 MODES = ("off", "plain", "boxed", "guarded", "tagged", "scalar", "native", "wrap")
-MODE = os.environ.get("FASTPY_MODE", "native" if sys.implementation.name == "cpython" and sys.version_info >= (3, 14) else "off")
+# uv ignores the upper bound of requires-python, so that a project may well get a newer Python than the compiler knows
+UNSUPPORTED = None if sys.implementation.name != "cpython" or sys.version_info[:2] == (3, 14) and "t" not in sys.abiflags \
+    else f"fastpy compiles for CPython 3.14 with the GIL only, this is {sys.version.split()[0]}{' without it' if 't' in sys.abiflags else ''}"
+MODE = os.environ.get("FASTPY_MODE") or ("off" if UNSUPPORTED or sys.implementation.name != "cpython" else "native")
+if UNSUPPORTED and not os.environ.get("FASTPY_MODE"):
+    import warnings
+    warnings.warn(f"{UNSUPPORTED}: nothing is compiled, Python runs the program.  In a uv project: uv python pin 3.14", RuntimeWarning, stacklevel=2)
 if MODE not in MODES:
     raise ValueError(f"FASTPY_MODE must be one of {MODES}")
 

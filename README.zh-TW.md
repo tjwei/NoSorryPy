@@ -5,7 +5,7 @@
 **先證明、再最佳化的 Python 編譯器。** 你寫的是一般的 Python 加上型別標註。NoSorryPy 把它編成機器碼，並檢查每一個它想利用的條件：數字放得下、函數沒有改到別的東西、執行緒不會互相干擾。證不出來的，就用安全的方式執行。
 
 ```python
-from fastpy import native          # 模組目前仍叫 fastpy
+from fastpy import native          # 目前仍叫 fastpy
 
 @native
 def sieve(n: int) -> list[int]:
@@ -29,7 +29,7 @@ def sieve(n: int) -> list[int]:
 
 ![21 項官方 pyperformance 的執行時間和 C 相比](docs/images/speed.zh-TW.svg)
 
-每一條是一個官方測速程式。一半的程式花不到 C 的 2.5 倍時間；CPython 的同一個數字是 85 倍。這些程式的型別標註由我們的推導工具加上。[全部數字與量測方法](docs/zh-TW/performance.md)
+每一條是一個官方測速程式。中位數是 C 的 2.5 倍時間；CPython 是 85 倍。這些程式的型別標註由我們的推導工具加上。[全部數字與量測方法](docs/zh-TW/performance.md)
 
 **沒有**型別標註的程式也能編譯，但速度和 CPython 差不多。
 
@@ -42,7 +42,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastpy import native
 
 @native
-def distance(a: str, b: str) -> int:          # 從 a 改成 b 要幾步
+def distance(a: str, b: str) -> int:    # 從 a 改成 b 要幾步
     row = list(range(len(b) + 1))
     for i in range(len(a)):
         last, row[0] = row[0], i + 1
@@ -126,7 +126,11 @@ NoSorryPy 在 CPython 3.14 裡面執行：物件相同、函式庫相同，可�
 
 需要 **Linux x86-64**、**CPython 3.14**、**gcc**，以及 [uv](https://docs.astral.sh/uv/) 或 pip。還沒有放上 PyPI。
 
-加進專案：
+加進專案。先固定版本，因為 uv 可能挑選更新的 Python，那樣就什麼都不會編譯：
+
+```bash
+uv python pin 3.14
+```
 
 ```bash
 uv add git+https://github.com/tjwei/NoSorryPy

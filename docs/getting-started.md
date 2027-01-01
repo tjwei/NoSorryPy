@@ -12,7 +12,11 @@
 
 ## Install
 
-In a uv project:
+In a uv project (pin the version, because uv may pick a newer Python, for which nothing is compiled):
+
+```bash
+uv python pin 3.14
+```
 
 ```bash
 uv add git+https://github.com/tjwei/NoSorryPy

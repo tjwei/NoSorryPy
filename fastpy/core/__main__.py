@@ -14,6 +14,9 @@ import sys
 
 
 def main(argv):
+    from .. import UNSUPPORTED
+    if UNSUPPORTED and argv[:1] in (["run"], ["build"], ["suggest"]):
+        sys.exit(UNSUPPORTED)
     if argv[:1] == ["run"] and argv[1:]:
         from . import hook
         return hook.main(argv[1:])

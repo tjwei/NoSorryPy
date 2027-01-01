@@ -12,7 +12,11 @@
 
 ## 安裝
 
-在 uv 專案裡：
+在 uv 專案裡（先固定版本，因為 uv 可能挑選更新的 Python，那樣就什麼都不會編譯）：
+
+```bash
+uv python pin 3.14
+```
 
 ```bash
 uv add git+https://github.com/tjwei/NoSorryPy

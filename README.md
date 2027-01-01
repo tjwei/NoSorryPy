@@ -5,7 +5,7 @@
 **A Python compiler that proves before it optimises.** You write ordinary Python with type annotations. NoSorryPy turns it into machine code, and checks what it is allowed to assume: that a number fits, that a function changes nothing, that threads cannot disturb each other. What it cannot prove, it does the safe way.
 
 ```python
-from fastpy import native          # the module is still called fastpy
+from fastpy import native          # still called fastpy
 
 @native
 def sieve(n: int) -> list[int]:
@@ -29,7 +29,7 @@ def sieve(n: int) -> list[int]:
 
 ![Running time of 21 official pyperformance results compared with C](docs/images/speed.svg)
 
-Each line is one official benchmark program. Half of them take less than 2.5 times the time of C; for CPython the same figure is 85 times. The annotations were added to these programs by our own inference tool. [All numbers, and how they were measured](docs/performance.md).
+Each line is one official benchmark program. The median is 2.5 times the time of C; for CPython it is 85 times. The annotations were added to these programs by our own inference tool. [All numbers, and how they were measured](docs/performance.md).
 
 Programs **without** type annotations can be compiled too, but run at about the speed of CPython.
 
@@ -42,7 +42,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastpy import native
 
 @native
-def distance(a: str, b: str) -> int:          # how many edits from a to b
+def distance(a: str, b: str) -> int:    # edits from a to b
     row = list(range(len(b) + 1))
     for i in range(len(a)):
         last, row[0] = row[0], i + 1
@@ -124,7 +124,11 @@ The name comes from Lean, where `sorry` stands for a proof that somebody left ou
 
 You need **Linux on x86-64**, **CPython 3.14**, **gcc**, and [uv](https://docs.astral.sh/uv/) or pip. There is no package on PyPI yet.
 
-Add it to a project:
+Add it to a project. Pin the version first, as uv may pick a newer Python, for which nothing is compiled:
+
+```bash
+uv python pin 3.14
+```
 
 ```bash
 uv add git+https://github.com/tjwei/NoSorryPy

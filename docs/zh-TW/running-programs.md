@@ -46,6 +46,10 @@ python -m fastpy.core build -j 4 stdlib numpy app/
 ## uv 專案
 
 ```bash
+uv python pin 3.14
+```
+
+```bash
 uv add git+https://github.com/tjwei/NoSorryPy
 ```
 

@@ -46,6 +46,10 @@ It is compatible: 230 PyPI packages and the 19,749 tests of Django gave the same
 ## uv projects
 
 ```bash
+uv python pin 3.14
+```
+
+```bash
 uv add git+https://github.com/tjwei/NoSorryPy
 ```
 
