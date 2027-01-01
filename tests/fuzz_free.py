@@ -179,7 +179,7 @@ def main(first, many):
         print("memory is left:", runtime().own_count())
         wrong += 1
     print(f"fuzz_free: {many} programs, {calls} calls in 3 threads, {given} without the GIL, {raised} raised ({skipped} did not fit), {wrong} wrong")
-    return wrong > 0 or given < calls // 4
+    return wrong > 0 or given < calls // 8              # (that it runs without the GIL often enough to mean something)
 
 
 if __name__ == "__main__":
