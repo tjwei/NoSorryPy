@@ -855,12 +855,14 @@ class Infer:
                 return self.dunno(e, f"list.{n}")
             return {"None"}
         if x.kind in ("set", "frozenset"):
-            if x.kind == "frozenset" and n in ("add", "update", "pop", "discard", "remove", "clear"):
+            if x.kind == "frozenset" and (n in ("add", "pop", "discard", "remove", "clear") or "update" in n):
                 return self.dunno(e, f"frozenset.{n}")
             if n == "add":
                 self.flow(c[0], args[0])
-            elif n == "update":
+            elif n in ("update", "symmetric_difference_update"):
                 self.flow(c[0], set().union(*(self.items(e, a) for a in args)))
+            elif n in ("intersection_update", "difference_update"):
+                pass
             elif n == "pop":
                 return set(c[0])
             elif n in ("copy", "union", "intersection", "difference", "symmetric_difference"):

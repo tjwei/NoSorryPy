@@ -33,6 +33,26 @@ def function(r, name, known):
     def at(n):
         return f"{atom()} % {n}" if r.random() < .8 else atom()
 
+    def sets(text, own_only=False):
+        """A set of numbers, or of strings"""
+        return r.choice(["ss", "sr"] + (["set(gg)"] if given and not own_only else []) if text else ["st", "sq"] + (["gs"] if given and not own_only else []))
+
+    def with_sets(text):
+        """Something that gives a new set"""
+        if r.random() < .5:
+            return f"{sets(text)} {r.choice('|&-^')} {sets(text)}"
+        some = lambda: r.choice([sets(text)] * 2 + (["ws", "ds", *(["gw"] if given else [])] if text else ["dd", "(a, b)", *(["p", "q"] if own else []), *(["g", "gd"] if given else [])]))
+        return f"{sets(text)}.{r.choice(['union', 'intersection', 'difference'])}({', '.join(some() for _ in range(r.choice([0, 1, 1, 1, 2])))})" if r.random() < .7 else f"{sets(text)}.symmetric_difference({some()})"
+
+    def set_work(text):
+        to, some = sets(text, True), lambda: r.choice([sets(text)] * 3 + (["ws", "ds"] if text else ["dd", "(a, b)", *(["p", "g"] if own and given else [])]))
+        return r.choice([f"{to} = {with_sets(text)}", f"{to} = {with_sets(text)}", f"{to} = {with_sets(text)}", f"{to} {r.choice('|&-^')}= {sets(text)}", f"{to} {r.choice('|&-^')}= {sets(text)}", f"{to} = {to}.copy()", f"{to}.clear()",
+                         f"{to}.{r.choice(['update', 'intersection_update', 'difference_update', 'symmetric_difference_update'])}({some()})", f"{to}.{r.choice(['update', 'intersection_update', 'difference_update', 'symmetric_difference_update'])}({some()})",
+                         f"if {to}: s = {to}.pop()" if text else f"if {to}: x ^= {to}.pop()", f"while len({to}) > {r.randrange(9)}: " + (f"s = {to}.pop()" if text else f"x = (x * 3 + {to}.pop()) % 1000003"), *([f"gs |= {sets(text)}", "x = gs.pop() if gs else 0"] if writes and not text else [])])
+
+    def set_looks(text):
+        return r.choice([f"int({sets(text)} {r.choice(['<', '<=', '==', '!=', '>', '>='])} {sets(text)})", f"int({sets(text)}.{r.choice(['issubset', 'issuperset', 'isdisjoint'])}({sets(text)}))", f"len({with_sets(text)})", f"{'letters' if text else 'order'}({with_sets(text)})"])
+
     def word():
         k = r.random()
         if k < .3:
@@ -74,6 +94,8 @@ def function(r, name, known):
         if texts and r.random() < .5:
             return write()
         k = r.random()
+        if (tables or texts) and r.random() < .25:
+            return set_work(texts and (not tables or r.random() < .4))
         if tables and r.random() < .4:
             key = lambda: atom() if r.random() < .2 else f"({atom()}) % {r.choice([5, 40, 1000])}"
             pair = lambda: f"{key()}, {key()}"
@@ -104,6 +126,8 @@ def function(r, name, known):
             return read()
         if k < .9:
             return f"({whole(d + 1)} {r.choice(['<<', '>>'])} {r.randrange(5)})"
+        if (tables or texts) and r.random() < .15:
+            return set_looks(texts and (not tables or r.random() < .4))
         if tables and r.random() < .35:
             return r.choice(["order(st)", "order(st)", "items(dd)", "len(st)", "len(dd)", "len(sp)", "len(dt)", "crossed(lt)", "pairs(sp)", f"int({atom()} in st)", f"int({atom()} in dd)", f"dd.get({atom()}, -1)", f"dt.get(({atom()}, 1), 0)", f"int(({atom()}, {atom()}) in sp)",
                              f"lt[{at(3)}][{r.randrange(2)}]", *(["len(dl)", "len(fd)", f"total(dl.get({atom()}, p))"] if own else []), *(["order(gs)", "items(gd)", f"gd[{at(5)}]", f"int({atom()} in gs)"] if given else [])])
@@ -156,8 +180,8 @@ def function(r, name, known):
     kind = r.choice(["int", "int", "float", "bool", "None", *(["str", "str", "list[str]", "dict[str, int]", "tuple[int, str]", "set[str]", "dict[str, str]"] if texts else []), *(["dict[str, list[int]]", "dict[str, list[int]]"] if texts and own else []), *(["list[int]", "list[list[int]]"] if own else []), *(["dict[int, int]", "set[int]", "list[tuple[int, int]]"] if tables else []),
                      *(["list[int]"] if given else [])])
     pick = lambda *a: lambda: r.choice(a)
-    give = {"int": whole, "float": real, "bool": test, "None": lambda: "", "str": word if texts else None, "list[str]": pick("ws", "ws", "s.split()", "sorted(ws)", *(["gw"] if given else [])), "dict[str, int]": pick("ds"), "dict[str, str]": pick("dw"), "dict[str, list[int]]": pick("dg"), "set[str]": pick("ss"), "tuple[int, str]": lambda: f"({atom()}, {word()})",
-            "list[int]": pick(*(["p", "q", "o.w"] if own else []), *(["g", "h[0]", "g[1:]"] if given else [])), "list[list[int]]": pick("m", "m", "[p, q, p]"), "dict[int, int]": pick("dd", *(["gd"] if given else [])), "set[int]": pick("st"), "list[tuple[int, int]]": pick("lt")}[kind]
+    give = {"int": whole, "float": real, "bool": test, "None": lambda: "", "str": word if texts else None, "list[str]": pick("ws", "ws", "s.split()", "sorted(ws)", *(["gw"] if given else [])), "dict[str, int]": pick("ds"), "dict[str, str]": pick("dw"), "dict[str, list[int]]": pick("dg"), "set[str]": pick("ss", "sr", "ss | sr"), "tuple[int, str]": lambda: f"({atom()}, {word()})",
+            "list[int]": pick(*(["p", "q", "o.w"] if own else []), *(["g", "h[0]", "g[1:]"] if given else [])), "list[list[int]]": pick("m", "m", "[p, q, p]"), "dict[int, int]": pick("dd", *(["gd"] if given else [])), "set[int]": pick("st", "sq", "st ^ sq"), "list[tuple[int, int]]": pick("lt")}[kind]
     body = ["    x = a", "    y = 1", "    v = u", f"    for i0 in range({r.randrange(1, 15)}):"]
     if own:
         body[3:3] = ["    r = h[0]", *(["    n = [h[0], c.w]"] if holds else [])] if given else []
@@ -172,11 +196,11 @@ def function(r, name, known):
         return [*out, "    z_ = order(st) + items(dd) + pairs(sp) + crossed(lt) + len(dt)"]
 
     if tables:
-        body[3:3] = ["    dd: dict[int, int] = { }", "    dt: dict[tuple[int, int], int] = { }", "    st: set[int] = set()", "    sp: set[tuple[int, int]] = set()", "    lt = [(a, b), (1, 2), (b, b)]", *work(),
+        body[3:3] = ["    dd: dict[int, int] = { }", "    dt: dict[tuple[int, int], int] = { }", "    st: set[int] = set()", "    sq: set[int] = {b, 2, 3}", "    sp: set[tuple[int, int]] = set()", "    lt = [(a, b), (1, 2), (b, b)]", *work(),
                      *(["    dl: dict[int, list[int]] = {1: [2]}", "    fd: dict[float, int] = { }"] if own else [])]
     if texts:
         was = len(body)
-        body[3:3] = [f"    s = {repr(r.choice(TEXTS)) if r.random() < .7 else "f'{a}, {b} ab'"}", "    ws: list[str] = [str(a), 'b', 'a']", "    ds: dict[str, int] = { }", "    ss: set[str] = set()", "    dw: dict[str, str] = {'k': 'v'}", "    dq: dict[tuple[int, int], str] = { }", *(["    dg: dict[str, list[int]] = {'a': [1]}"] if own else [])]
+        body[3:3] = [f"    s = {repr(r.choice(TEXTS)) if r.random() < .7 else "f'{a}, {b} ab'"}", "    ws: list[str] = [str(a), 'b', 'a']", "    ds: dict[str, int] = { }", "    ss: set[str] = set()", "    sr: set[str] = {'a', s, 'zz'}", "    dw: dict[str, str] = {'k': 'v'}", "    dq: dict[tuple[int, int], str] = { }", *(["    dg: dict[str, list[int]] = {'a': [1]}"] if own else [])]
         body[3 + len(body) - was:3 + len(body) - was] = [f"    for j0 in range({r.choice([1, 3, 20])}):", *(f"        {write()}" for _ in range(r.randrange(1, 5)))] if r.random() < .6 else []
     if given and not own:
         body[3:3] = ["    r = h[0]", *(["    n = [h[0], c.w]"] if holds else [])]

@@ -34,9 +34,9 @@ BYTES_METHODS = {**dict.fromkeys("upper lower title capitalize swapcase".split()
 LIST_METHODS = {"append": ("T", NONE), "pop": ("|i", "T"), "insert": ("iT", NONE), "extend": ("*", NONE), "remove": ("T", NONE), "index": ("T", INT), "count": ("T", INT),
                 "reverse": ("", NONE), "sort": ("", NONE), "clear": ("", NONE), "copy": ("", "self")}
 DICT_METHODS = {"get": ("K|V", "V"), "pop": ("K|V", "V"), "setdefault": ("KV", "V"), "clear": ("", NONE), "copy": ("", "self"), "update": ("=", NONE)}
-SET_METHODS = {"add": ("T", NONE), "discard": ("T", NONE), "remove": ("T", NONE), "pop": ("", "T"), "clear": ("", NONE), "copy": ("", "self"), "update": ("*", NONE),
-               **dict.fromkeys(("union", "intersection", "difference", "symmetric_difference"), ("*", "self")), **dict.fromkeys(("issubset", "issuperset", "isdisjoint"), ("*", BOOL))}
-FROZEN_METHODS = {k: v for k, v in SET_METHODS.items() if k not in ("add", "discard", "remove", "pop", "clear", "update")}
+SET_METHODS = {"add": ("T", NONE), "discard": ("T", NONE), "remove": ("T", NONE), "pop": ("", "T"), "clear": ("", NONE), "copy": ("", "self"), "symmetric_difference": ("*", "self"), "symmetric_difference_update": ("*", NONE),
+               **dict.fromkeys(("union", "intersection", "difference"), ("**", "self")), **dict.fromkeys(("update", "intersection_update", "difference_update"), ("**", NONE)), **dict.fromkeys(("issubset", "issuperset", "isdisjoint"), ("*", BOOL))}
+FROZEN_METHODS = {k: v for k, v in SET_METHODS.items() if k not in ("add", "discard", "remove", "pop", "clear") and "update" not in k}
 METHODS = {"frozenset": FROZEN_METHODS, STR: STR_METHODS, BYTES: BYTES_METHODS, "list": LIST_METHODS, "dict": DICT_METHODS, "set": SET_METHODS}
 COMPUTE = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow,
            ast.LShift: operator.lshift, ast.RShift: operator.rshift, ast.BitAnd: operator.and_, ast.BitOr: operator.or_, ast.BitXor: operator.xor}
@@ -3084,6 +3084,9 @@ class Checker:
 
     def builtin_method(self, e, t, name, want):
         spec = METHODS.get(STR if t == CHAR else head(t), {}).get(name)
+        if spec and spec[0] == "**":                 # any number of them.  (Python takes the items of the second one when it is done with the first, and a dict as it is by then)
+            late = any(isinstance(a, ast.GeneratorExp) or isinstance(a, ast.Call) and isinstance(a.func, ast.Name) and a.func.id in ("map", "filter", "zip", "enumerate", "reversed", "iter") or k and any(isinstance(n, (ast.NamedExpr, ast.Await, ast.Yield, ast.YieldFrom, ast.GeneratorExp)) or isinstance(n, ast.Call) and not (isinstance(n.func, ast.Name) and n.func.id in ("list", "tuple", "set", "frozenset", "dict", "sorted", "range", "len", "str")) for n in ast.walk(a)) for k, a in enumerate(e.args))
+            spec = None if late and len(e.args) > 1 else ("*" * len(e.args), spec[1])
         if spec is None or name in ("sort",) and [k.arg for k in e.keywords] not in ([], ["reverse"]) or name != "sort" and e.keywords:
             if (name, head(t)) == ("format", STR) or (name, t) == ("format", CHAR):
                 if not e.keywords:

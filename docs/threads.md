@@ -71,7 +71,7 @@ print(count([1, 5, 9], 6))
 | | Allowed |
 |---|---|
 | Take | numbers, `str`, `buffer`, and `list`, `dict`, `set`, `tuple` and `@native` objects made of these, **if it only reads them** |
-| Make and change | its own `list`, `dict`, `set`, `tuple`, `str` and `@native` objects |
+| Make and change | its own `list`, `dict`, `set` (with operators such as `\|` and `&`, `update`, `pop` and the rest), `tuple`, `str` and `@native` objects |
 | Call | other `@native` functions that keep to the same rules, also itself |
 | Return | numbers, `str`, and what it has made itself |
 

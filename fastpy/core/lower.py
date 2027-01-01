@@ -3640,7 +3640,7 @@ class Lower:
         o = self.receiver(f) if method else self.attribute(f) if isinstance(f, ast.Attribute) else self.expr(f)
         o = self.pin(self.text(o) if o.ty == CHAR else self.box(o) if not isinstance(o, Tup) else o)
         given = [a.value if isinstance(a, ast.Starred) else a for a in e.args] + [k.value for k in e.keywords]
-        vals, raw = [], []
+        vals, raw, how = [], [], []
         if method and f.attr == "join" and head(o.ty) == "any" and any(isinstance(a, ast.GeneratorExp) for a in given):          # str.join and bytes.join make a list first
             t = self.emit("tyof", [self.cast(o, OBJ)], OBJ)
             fine, other = self.block("text"), self.block("bytes")
@@ -3692,8 +3692,14 @@ class Lower:
             if not isinstance(a, ast.Name) or isinstance(v, Boxed):
                 self.pin(v)
             vals.append(v)
+            if star:
+                how.append(k2 := int(isinstance(e.args[k], ast.Starred)) if k < len(e.args) else 2 if kw[k - len(e.args)] is None else kw[k - len(e.args)])
+                if k2 in (1, 2) and (k2 == 2 or len(e.args) > 1) and self.effects(*given[k + 1:]):       # what is in it now, not when the call comes
+                    n = sum(x in (0, 1) for x in how) if k2 == 2 else 0
+                    vals[n:] = [self.pin(self.vrt("star_part", self.konst(("const", tuple(how[n:]))), [o, *vals[n:]]))]
+                    how[n:] = [k2]
         if star:
-            how = (*(int(isinstance(a, ast.Starred)) for a in e.args), *(2 if k is None else k for k in kw))
+            how = tuple(how)
             r = self.vrt("call_star", self.konst(("const", how)), [o, *vals])
         elif method:
             name = self.konst(("const", f.attr), STR)
@@ -4059,10 +4065,15 @@ class Lower:
             a = [self.gather(e.args[0], ("list", ANY))]
         elif spec == "S" and id(e.args[0]) in self.m.loose_joins:
             a = [self.sequence(e.args[0], ("list", ANY))]
-        elif spec == "*" and is_set(t) and (o := self.table(e.args[0])) is not None:
-            a = [o]
-        elif spec in ("S", "*"):
-            a = [self.sequence(e.args[0], ("list", STR) if spec == "S" else ("list", t[1]))]
+        elif spec == "S":
+            a = [self.sequence(e.args[0], ("list", STR))]
+        elif spec and not spec.strip("*"):
+            a = []
+            for k, x in enumerate(e.args):
+                o = self.table(x) if is_set(t) else None
+                a.append(self.sequence(x, ("list", t[1])) if o is None else o)
+                if self.effects(*e.args[k + 1:]):
+                    self.pin(a[-1])
         else:
             wants = dict(zip("TKV", [t[1] if len(t) > 1 else None, t[1] if len(t) > 1 else None, t[2] if len(t) > 2 else None])) if type(t) is tuple else {}
             a = self.exprs(e.args, [wants.get(x) for x in spec.replace("|", "")][:len(e.args)] if spec not in ("self", "") else [t] * len(e.args) if spec == "self" else None)

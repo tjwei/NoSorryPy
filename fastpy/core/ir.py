@@ -368,6 +368,7 @@ VRT = {
     "method": (OBJ, OBJ, True),                      # name, then the object and its arguments
     "call": (OBJ, OBJ, True), "resume": (OBJ, OBJ, True), "print": (None, NONE, True),
     "call_kw": (OBJ, OBJ, True), "method_kw": (OBJ, OBJ, True),        # names of the last arguments, then the function, or the name and the object
+    "star_part": (OBJ, OBJ, True),                   # the same, for the first places or the first names of a call: a list or a dict
     "call_star": (OBJ, OBJ, True),                   # for each argument 0, 1 (*), 2 (**) or its name; then the function
     "yield": (None, OBJ, True), "yield_raw": (None, NONE, True),       # take over the value; generators.py replaces them.  raw: whoever waits is asked by obj_yf
     "whole": (OBJ, OBJ, True),                       # a tuple that was taken apart (apart.py): null, None or what stands for it, then its items
@@ -380,13 +381,16 @@ VRT = {
 QUIET = {"pow_i": "q_pow_i", "pow_f": "q_pow_f", "shl": "q_shl", "truediv": "q_truediv", "f2i": "q_f2i", "math": "q_math"}
 RT.update({q: RT[n] for n, q in QUIET.items()})
 for _n in ("dict_new", "dict_clear", "dict_copy", "dict_update", "nd_find", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_new", "set_add", "set_has", "set_del", "set_next", "set_len",
-           "pd_key", "pd_get", "pd_set", "pd_next", "pd_val", "dict_keys", "set_copy", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool",
+           "pd_key", "pd_get", "pd_set", "pd_next", "pd_val", "dict_keys", "set_copy", "set_pop", "rich", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool",
            "chr", "char", "str_int", "str_float", "str_obj", "repr", "str_cat", "str_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord", "slice", "binop", "format", "list_del", "list_insert", "list_find", "list_count", "sort", "to_list", "reverse"):
     RT["o_" + _n] = RT[_n]                           # rt_own.c, rt_text.c
 # methods of str there: f(n, array of the string and the arguments)
 TEXT = """isalpha isdecimal isdigit isnumeric isalnum isspace isprintable isascii isupper islower istitle isidentifier lower upper swapcase title capitalize casefold find rfind index rindex count startswith endswith
 removeprefix removesuffix strip lstrip rstrip split rsplit splitlines partition rpartition replace ljust rjust center zfill join""".split()
-VRT.update({"s_" + _n: (None, OBJ, True) for _n in TEXT}, o_concat=VRT["concat"])
+# and of set (rt_sets.c); the second ones change it
+SETS = "copy union intersection difference symmetric_difference issubset issuperset isdisjoint".split()
+SET_CHANGES = "clear update intersection_update difference_update symmetric_difference_update".split()
+VRT.update({"s_" + _n: (None, OBJ, True) for _n in [*TEXT, *SETS, *SET_CHANGES]}, o_concat=VRT["concat"])
 MATH = ["sin", "cos", "tan", "exp", "log", "atan", "asin", "acos", "sinh", "cosh", "tanh", "log2", "log10"]
 ANY = ("any",)
 EXC = ["OverflowError", "ZeroDivisionError", "IndexError", "RecursionError", "ValueError", "UnboundLocalError", "AssertionError",

@@ -75,6 +75,9 @@
 - 猜想：由 Lean 自己的公設清單追蹤。
 - [執行緒](threads.md)：有證明的函數不拿 GIL 執行。同一天分四步完成：數字與自己的物件；只讀的參數；dict、set、tuple；字串，以及回傳自己建立的東西。
 - 途中發現並修正：修改參數 dict 裡的 list 會遺失；由 dict 做成的 set 順序不同；走訪 dict 途中修改它。
+- `set` 的運算、方法與 `pop` 也能不拿 GIL 執行。測試時發現：只要函數把收到的一般 list 或 dict 傳給任何方法（`out.extend(xs)`、`s.union(d)`），整個函數原本都留給 Python，答案正確但沒有變快。現在由機器碼執行。
+- 不拿 GIL 的呼叫裡，數字物件改從整塊記憶體切出。一個用集合運算的搜尋，單執行緒從 421 降到 258 ms（CPython 379），8 個執行緒 78 ms。
+- 隨機程式找到一個錯誤答案：`f(*xs, g(xs))` 與 `f(**d, k=g(d))` 留給 Python 執行時，`xs` 和 `d` 到 `g` 執行完才展開。已修正，見 `tests/test_star_order.py`。
 - 以 NoSorryPy 為名公開，授權是 Apache License 2.0。考慮過的名字還有 ProofPy 與 LemmaPy，後者已經有人使用。
 - 文件分成兩部分：[給使用者的](../../docs/zh-TW/README.md)，以及這些紀錄。
 

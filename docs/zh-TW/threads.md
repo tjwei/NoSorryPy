@@ -71,7 +71,7 @@ print(count([1, 5, 9], 6))
 | | 可以 |
 |---|---|
 | 收到 | 數字、`str`、`buffer`，以及由這些組成的 `list`、`dict`、`set`、`tuple` 和 `@native` 物件，**前提是只讀不改** |
-| 建立並修改 | 自己的 `list`、`dict`、`set`、`tuple`、`str` 和 `@native` 物件 |
+| 建立並修改 | 自己的 `list`、`dict`、`set`（包括 `\|`、`&` 等運算、`update`、`pop` 等方法）、`tuple`、`str` 和 `@native` 物件 |
 | 呼叫 | 遵守同樣規則的其他 `@native` 函數，也可以遞迴 |
 | 回傳 | 數字、`str`，以及自己建立的東西 |
 

@@ -8,6 +8,7 @@ import warnings
 import fastpy
 from .._build import CACHE
 from . import driver
+from ..bridge import looks
 from .buffers import CPU, NAMES
 
 stats = {"compiles": 0, "seconds": 0.0, "functions": 0}
@@ -149,6 +150,7 @@ def compile_(unit, rt):
             co = i.fn.__code__
             fill(i, g, engine.C)
             i.asks = m.sums[n].asks | {None for c in m.classes.values() if "__del__" in c.methods}
+            i.looks = looks(s.node, m.calls)
             rt.set_entry(i.jf, addrs[n + "$entry"], -1 if co.co_kwonlyargcount or co.co_flags & 12 else co.co_argcount)
             unit.entries[i.jf] = unit.core[i.jf] = i
             unit.codes[i.jf] = addrs[n + "$entry"], -1 if co.co_kwonlyargcount or co.co_flags & 12 else co.co_argcount

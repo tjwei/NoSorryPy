@@ -110,7 +110,7 @@ When it cannot be proved, it states the reason and line number, for example `it 
 - Objects of native classes whose fields are any of the above or other such objects; the class has no `__del__`, and fields cannot be `None`.
 - `tuple`: containing numbers, or such `tuple`s.
 - `dict`: keys are numbers, `str` or the above `tuple`s; values are numbers, `str`, `list`, objects, or another such `dict`.
-- `set`: elements are numbers, `str` or the above `tuple`s. The iteration order is exactly the same as CPython, because the layout of the hash table follows CPython; the same holds when converting from a `list`, `str`, `dict` or another `set` with `set(...)`.
+- `set`: elements are numbers, `str` or the above `tuple`s. The iteration order is exactly the same as CPython, because the layout of the hash table follows CPython; the same holds when converting from a `list`, `str`, `dict` or another `set` with `set(...)`. The operators (`|`, `&`, `-`, `^`, comparisons), methods such as `union`, `update` and `issubset`, and `pop` are possible too. They take the same steps as `setobject.c`, so that the order is the same (`rt_sets.c`). Whatever would change a `set` that was given keeps the GIL.
 - They can be passed to other native functions, and recursion is allowed.
 
 **Arguments** can be any of the above, as well as `buffer[T]` (NumPy, `array`, `bytes`; multi-dimensional and strided ones are fine), on the condition that the function **only reads and does not change them**.
@@ -127,7 +127,7 @@ When it cannot be proved, it states the reason and line number, for example `it 
 
 **A few string tasks give up midway**, take back the GIL and are rerun by the original version, with the same answer: for example letters such as `ß` and `ǆ` that have special lengths or rules when changing case, and a few floating-point numbers that are hard to print with `repr`. When the same function often gives up, releasing is tried less and less.
 
-**Not yet possible**: modifying arguments, `frozenset`, methods of `bytes`, `%` formatting, `set` operations (`|`, `&`, `update` and so on) and `pop`, containers whose values can be `None`, sorting `tuple`s, reading and writing module variables, and programs without type annotations that are executed in object mode.
+**Not yet possible**: modifying arguments, `frozenset`, methods of `bytes`, `%` formatting, containers whose values can be `None`, sorting `tuple`s, reading and writing module variables, and programs without type annotations that are executed in object mode.
 
 ## 4. How it executes
 

@@ -215,6 +215,7 @@ def main(first=0, count=20):
             with open(path, "w") as f:
                 f.write(src)
             m, p = load(path, f"x{seed}", False), load(path, f"x{seed}p", True)
+            m.f0.hook and engine.Unit.of(m.__dict__).compile(engine.Unit.of(m.__dict__).fns[m.f0])        # (takes time, which is not the time of a call)
             wrong = 0
             for name in ("f0", "f1", "f2", "f3", "rec", "opts", "ping", "tree"):
                 for _ in range(25):

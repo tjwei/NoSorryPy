@@ -44,6 +44,15 @@ class _Escape(Exception):
     pass
 
 
+def place(e):
+    return e.lineno, e.col_offset, e.end_lineno, e.end_col_offset
+
+
+def looks(f, calls):
+    """Where the function f calls methods of lists, sets, dicts and strings that take the items of their arguments, but neither change nor keep these themselves.  calls: what the checker found"""
+    return {place(e): c[2] for e in ast.walk(f) if isinstance(e, ast.Call) and (c := calls.get(id(e))) and c[0] == "method" and c[2] and not c[2].strip("*S=")}
+
+
 class Uses:
     """Follows every use of a container parameter. Raises _Escape, or records whether it is mutated."""
 
@@ -158,6 +167,8 @@ class Uses:
             pass                                         # (its keys)
         elif d == 1 and (isinstance(p, ast.BinOp) or isinstance(p, ast.AugAssign) and p.value is e or isinstance(p, ast.Starred) and isinstance(self.parent[id(p)], (ast.List, ast.Tuple, ast.Set))):
             pass                                         # makes a new object out of the elements
+        elif isinstance(p, ast.Call) and isinstance(p.func, ast.Attribute) and (how := getattr(self.info, "looks", {}).get(place(p))) and (d == 1 or self.is_dict(d) and "=" not in how):
+            pass                                         # out.extend(xs), s.union(d): only what is in it goes there
         elif isinstance(p, ast.Call) and isinstance(p.func, ast.Name) and p.func.id not in self.stored | self.args and any(x is e for x in p.args):
             f = self.info.fn.__globals__.get(p.func.id, getattr(builtins, p.func.id, None))
             callee = self.fns.get(f) if type(f) is type(self.info.jf) else None

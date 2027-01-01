@@ -1,5 +1,6 @@
 """Functions of numbers run without the GIL when there are other threads: the same answers and exceptions, and others go on meanwhile"""
 import array
+import ctypes
 import gc
 import importlib.util
 import os
@@ -647,6 +648,93 @@ with ThreadPoolExecutor(4) as ex:
         d[str(k)] = k
     del d["the"]
     expect("a dict that can be changed", len(d) == len(want[0]) + 1999 and d["fox"] == 200 and "the" not in d)
+
+
+@native
+def sets_go(n: int) -> int:
+    """Each set goes away, also those that are made on the way, and what was in them"""
+    s = {str(k) for k in range(100)}
+    t = 0
+    for i in range(n):
+        u = {str(k) + "x" * 200 for k in range(i % 7, i % 7 + 90)}
+        v = (s | u) - (s & u) ^ u
+        v.update(u)
+        v.intersection_update(u)
+        w = v.pop()
+        v.symmetric_difference_update(s)
+        v.difference_update(u)
+        u.clear()
+        t += len(v) + len(w) + int(v <= s) + int(v.isdisjoint(u))
+    return t
+
+
+@native
+def popped(s: set[int], n: int, long: int) -> set[int]:
+    """Where the next pop of the caller begins depends on the ones here"""
+    t = s | {n}
+    k = 0
+    for i in range(n):
+        k ^= t.pop()
+    for i in range(20):                              # (these come to stand before the place where the next pop begins)
+        t.add(i)
+    for i in range(long):                            # (so that it is worth it)
+        k = (k * 3 + i) % 1000003
+    return t if k < 1000003 else s.copy()
+
+
+@native
+def fewer(n: int) -> int:
+    """A set that is much smaller than the one which is taken away from it: first what both have is found"""
+    many, t = {k for k in range(2000)}, 0
+    for i in range(n):
+        few = {k for k in range(1900, 2000 + i % 3)}
+        few -= many
+        t += len(few)
+    return t
+
+
+@native
+def same(n: int) -> int:
+    """Numbers are made from those of a list, only to find that the set has them"""
+    xs = [k + 5000 for k in range(1000)]
+    s = {k for k in xs}
+    for i in range(n):
+        s.update(xs)
+    return len(s)
+
+
+sets_plain = {}
+exec("def sets_go" + open(__file__).read().split("\ndef sets_go")[1].split("\n\n\n")[0], sets_plain)
+with ThreadPoolExecutor(4) as ex:
+    want = [sets_plain["sets_go"](2000)] * 4
+    sets_go(1)
+    with open("/proc/self/clear_refs", "w") as f:
+        f.write("5")
+    before, k = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, runs()
+    expect("operators of sets", list(ex.map(sets_go, [2000] * 4)) == want)
+    expect("a small set less a large one", fewer(3) == 3 and list(ex.map(fewer, [20000] * 3)) == [19999] * 3)
+    expect("numbers that the set has", list(ex.map(same, [3000] * 3)) == [1000] * 3)
+    used = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before
+    expect(f"sets go away: {used} KB", used < 30000)
+    class Info(ctypes.Structure):                    # (what malloc has given out; how much memory the process has says nothing if there was more before)
+        _fields_ = [(f"x{i}", ctypes.c_size_t) for i in range(10)]
+    (info := ctypes.CDLL(None).mallinfo2).restype = Info
+    now = lambda: (lambda m: (m.x7 + m.x4) // 1024)(info())
+    before = now()
+    k2 = runs()
+    expect("numbers of many calls", set(ex.map(fewer, [300] * 1000)) == {300})
+    expect(f"most of them without the GIL: {runs() - k2}", runs() - k2 > 500)
+    used = now() - before
+    expect(f"numbers go away with their call: {used} KB", used < 30000)
+    expect(f"nothing is left of them: {runtime().own_count()}", runtime().own_count() == 0)
+    expect(f"sets without the GIL: {runs() - k}", runs() - k >= 2)
+    want = {k * 7 % 101 for k in range(40)} | {20}
+    for _ in range(20):
+        want.pop()
+    want.update(range(20))
+    s, k = {k * 7 % 101 for k in range(40)}, runs()
+    x = list(ex.map(popped, [s] * 8, [20] * 8, [300000] * 8))[-1]
+    expect("pop goes on where it was", runs() - k >= 2 and type(x) is set and [x.pop() for _ in range(15)] == [want.pop() for _ in range(15)] and len(s) == 40)
 
 
 @native

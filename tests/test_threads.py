@@ -253,11 +253,71 @@ def in_order(xs: list[tuple[int, int]]) -> int:
 def odd_format(n: int) -> str:
     return f"{n:n}"
 @native
+def set_both(s: set[int], t: set[int], d: dict[int, int]) -> set[int]:
+    u = (s | t) & (s ^ t) - {1}
+    u |= s
+    u.update(d, [1, 2], t)
+    u.intersection_update(s)
+    n = u.pop() if u else 0
+    return u.union((n, 3)) if s <= t or u.isdisjoint(d) else u.copy()
+@native
+def set_or_to(s: set[int], t: set[int]) -> int:
+    s |= t
+    return len(s)
+@native
+def set_update(s: set[int], t: set[int]) -> int:
+    s.difference_update(t)
+    return len(s)
+@native
+def set_pops(s: set[int]) -> int:
+    return s.pop()
+@native
+def set_clears(s: set[int]) -> int:
+    t = s
+    t.clear()
+    return len(s)
+@native
+def set_maybe(s: set[int], n: int) -> int:
+    t = {n}
+    if n > 3:
+        t = s
+    t &= {1, 2}
+    return len(t)
+@native
+def copy_changes(d: dict[str, list[int]]) -> int:
+    e = d.copy()
+    e["a"].append(1)
+    return len(e)
+@native
+def update_changes(d: dict[str, list[int]]) -> int:
+    e: dict[str, list[int]] = {}
+    e.update(d)
+    for v in e.values():
+        v.append(1)
+    return len(e)
+@native
+def copy_own(d: dict[int, int], s: set[int]) -> dict[int, int]:
+    e = d.copy()
+    e[1] = 2
+    t = s.copy()
+    t.add(3)
+    return e if t else {3: 4}
+@native
+def set_back(s: set[int]) -> set[int]:
+    return s
+@native
+def set_with(s: set[int], t: str) -> int:
+    return len(s.union(x for x in range(3)))
+@native
+def frozen(s: frozenset[int], t: set[int]) -> int:
+    return len(t | s)
+@native
 def words_change(xs: list[str]) -> int:
     xs.sort()
     return 0
 '''
-WANT = {"numbers": None, "objects": None, "nested": None, "recursive": None, "through": None, "takes": None, "changes": "it changes 'xs'", "row": "it changes 'm'", "kept": "it changes 'xs'", "looks": None, "back": "it changes 'a'", "through_changes": "it changes 'xs'", "swapped": "it changes 'xs'", "views": None, "sets": "", "table": None,
+WANT = {"set_both": None, "set_or_to": "it changes 's'", "set_update": "it changes 's'", "set_pops": "it changes 's'", "set_clears": "it changes 's'", "set_maybe": "it changes 's'", "copy_changes": "it changes 'd'", "update_changes": "it changes 'd'", "copy_own": None, "set_back": "it gives back 's'", "set_with": None, "frozen": "",
+        "numbers": None, "objects": None, "nested": None, "recursive": None, "through": None, "takes": None, "changes": "it changes 'xs'", "row": "it changes 'm'", "kept": "it changes 'xs'", "looks": None, "back": "it changes 'a'", "through_changes": "it changes 'xs'", "swapped": "it changes 'xs'", "views": None, "sets": "", "table": None,
         "words": None, "tables": None, "dict_changes": "it changes 'd'", "set_changes": "it changes 's'", "in_dict": "it changes 'xs'", "constant": "", "text_keys": None, "gives": None, "prints": "", "module": "variable of the module",
         "loud": "__del__", "link": "", "deep": "(in 'prints')", "text": None, "count": None, "shown": None,
         "gives_back": "it gives back 'xs'", "coded": "a bytes object", "groups": None, "group_read": None, "group_key": None, "group_changes": "it changes 'd'", "group_changes_items": "it changes 'd'", "group_changes_one": "it changes 'd'", "group_sets": "it changes 'd'", "group_holds": "it changes 'xs'", "group_any": "a dict", "in_order": "it sorts", "odd_format": "it formats", "words_change": "it changes 'xs'"}

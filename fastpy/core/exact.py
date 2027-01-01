@@ -14,7 +14,7 @@ import builtins
 
 from . import generators, passes, resume, stale
 from .check import is_super
-from .ir import BOOL, BYTES, CHAR, CSTR, FLOAT, INT, NONE, OBJ, RT, STR, Block, Const, Instr, Temp, head, is_buf, is_list, is_ref, leaves, nexts
+from .ir import BOOL, BYTES, CHAR, CSTR, FLOAT, INT, NONE, OBJ, RT, SET_CHANGES, SETS, STR, Block, Const, Instr, Temp, head, is_buf, is_list, is_ref, leaves, nexts
 from .passes import FAR, LEN, STEP, TOP
 
 SMALLEST, LARGEST = 8, 50                            # powers of two that limit the parameters
@@ -31,7 +31,7 @@ CHANGES = {"list_grow", "pop", "set_slice", "set_two", "set_part", "extend", "li
 RUNS = {"binop", "rich", "contains", "truth", "repr", "str_obj", "format", "extend", "list_find", "list_count", "sort", "to_list", "nd_find", "nd_add", "dict_del", "dict_update", "dict_copy",
         "pd_get", "pd_set", "slice_at", "set_new", "frozen_new", "set_copy", "set_add", "set_has", "set_del", "set_slice", "slice", "ordinary"}
 # those that look at something, make something new or raise an exception
-QUIET = {"o_list_new", "o_list_repeat", "o_list_grow", "o_pop", "o_extend", "o_new", "o_drop", "o_deep", "o_dict_new", "o_dict_clear", "o_dict_copy", "o_dict_update", "o_nd_find", "o_nd_add_i", "o_nd_add", "o_nd_del_i", "o_dict_del", "o_set_new", "o_set_add", "o_set_has", "o_set_del", "o_set_next", "o_set_len", "o_pd_key", "o_pd_get", "o_pd_set", "o_pd_next", "o_pd_val", "o_dict_keys", "o_set_copy", "o_box_int", "o_box_float", "o_box_bool", "o_unbox_int", "o_unbox_float", "o_unbox_bool", "o_take", "o_view", "gil_ask", "gil_go", "gil_undo", "too_deep", "gil_drop", "gil_take", "gil_kept", "list_new", "list_repeat", "pow_i", "pow_f", "shl", "fdiv_floor", "fmod", "truediv", "f2i", "cmp_if", "math", "traceback", "traceback_at", "enter", "leave", "code_at", "argc", "unbox_int", "fits", "unbox_float", "unbox_bool", "want_int", "want_float", "want_bool",
+QUIET = {"o_list_new", "o_list_repeat", "o_list_grow", "o_pop", "o_extend", "o_new", "o_drop", "o_deep", "o_dict_new", "o_dict_clear", "o_dict_copy", "o_dict_update", "o_nd_find", "o_nd_add_i", "o_nd_add", "o_nd_del_i", "o_dict_del", "o_set_new", "o_set_add", "o_set_has", "o_set_del", "o_set_next", "o_set_len", "o_pd_key", "o_pd_get", "o_pd_set", "o_pd_next", "o_pd_val", "o_dict_keys", "o_set_copy", "o_set_pop", "o_rich", "o_box_int", "o_box_float", "o_box_bool", "o_unbox_int", "o_unbox_float", "o_unbox_bool", "o_take", "o_view", "gil_ask", "gil_go", "gil_undo", "too_deep", "gil_drop", "gil_take", "gil_kept", "list_new", "list_repeat", "pow_i", "pow_f", "shl", "fdiv_floor", "fmod", "truediv", "f2i", "cmp_if", "math", "traceback", "traceback_at", "enter", "leave", "code_at", "argc", "unbox_int", "fits", "unbox_float", "unbox_bool", "want_int", "want_float", "want_bool",
          "box_int", "box_float", "maybe_float", "float_or", "box_bool", "box_none", "chr", "char", "str_int", "str_float", "str_cat", "str_eq", "str_cmp", "bytes_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord",
          "find_int", "find_float", "reverse", "plain", "dict_new", "dict_clear", "nd_del_i", "nd_add_i", "pd_next", "pd_key", "pd_val", "key_error_i", "key_error", "set_next", "set_len", "rest_len", "set_pop",
          "new", "list_sub", "own_attr", "bad_type", "raise_text", "isa", "mismatch", "settle", "math2", "round_to", "round", "list_grow", "pop", "list_del", "list_insert", "unfit", "dict_keys", "defer", "late", "rank", "nested",
@@ -240,6 +240,9 @@ class Effects:
                 return set()
             if m == "method" and i.args[1:] and self.simple(i.args[1]) and all(map(self.tame, i.args[1:])):
                 return set()
+            if m == "method" and i.args[1:] and head(i.args[1].ty) in ("set", "frozenset") and what[0] == "const" and what[-1] in (*SETS, *SET_CHANGES) and all(map(self.tame, i.args[1:])):
+                self.grows |= (r := self.change(i.args[1]) if what[-1] in SET_CHANGES else set()) != set()
+                return r                             # (numbers and strings: no code of the user compares them)
         self.reads.add(None)
         self.runs = True
         return {(OUT, None)}

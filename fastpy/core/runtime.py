@@ -48,7 +48,7 @@ def build():
         with open(os.path.join(os.path.dirname(__file__), name), encoding="utf-8") as f:
             return f.read()
     src = "".join(map(read, ("rt_core.c", "rt_obj.c", "rt_py.c")))
-    src = src.replace('#include "rt_par.c"', read("rt_par.c")).replace('#include "rt_own.c"', read("rt_own.c")).replace('#include "rt_text.c"', read("rt_text.c")).replace('#include "rt_give.c"', read("rt_give.c"))
+    src = src.replace('#include "rt_par.c"', read("rt_par.c")).replace('#include "rt_own.c"', read("rt_own.c")).replace('#include "rt_text.c"', read("rt_text.c")).replace('#include "rt_sets.c"', read("rt_sets.c")).replace('#include "rt_give.c"', read("rt_give.c"))
     src = src.replace('#include "rt_py.c"', "")       # both texts take part in the cache key
     core, objs = src.replace('#include "rt_obj.c"', "").split("/* Runtime functions for str, bytes", 1)
     objs, py = objs.split("/* Runtime for ordinary Python code", 1)

@@ -108,7 +108,7 @@ python3 -m fastpy.core check prog.py --mode thread_safe --lean
 - 原生類別的物件，欄位是以上各種或其他這類物件；類別沒有 `__del__`，欄位不能是 `None`。
 - `tuple`：裡面是數字，或這種 `tuple`。
 - `dict`：鍵是數字、`str` 或上述 `tuple`；值是數字、`str`、`list`、物件，或另一個這種 `dict`。
-- `set`：元素是數字、`str` 或上述 `tuple`。走訪順序和 CPython 完全相同，因為雜湊表的排法照著 CPython 做；用 `set(...)` 從 `list`、`str`、`dict` 或另一個 `set` 轉成時也一樣。
+- `set`：元素是數字、`str` 或上述 `tuple`。走訪順序和 CPython 完全相同，因為雜湊表的排法照著 CPython 做；用 `set(...)` 從 `list`、`str`、`dict` 或另一個 `set` 轉成時也一樣。運算（`|`、`&`、`-`、`^`、比較）、`union`、`update`、`issubset` 等方法和 `pop` 也可以；照著 `setobject.c` 的步驟做，所以順序相同（`rt_sets.c`）。會改變給進來的 `set` 的寫法則繼續拿著 GIL。
 - 可以傳給其他原生函數，也可以遞迴。
 
 **參數**可以是以上各種，以及 `buffer[T]`（NumPy、`array`、`bytes`，多維和帶間隔的都可以），條件是函數**只讀不改**。
@@ -125,7 +125,7 @@ python3 -m fastpy.core check prog.py --mode thread_safe --lean
 
 **少數字串工作會中途放棄**，拿回 GIL 由原版重跑，答案不變：例如 `ß`、`ǆ` 這類改大小寫時長度或規則特殊的字母，以及 `repr` 少數很難印的浮點數。同一個函數常常放棄時，會越來越少嘗試放開。
 
-**還不行**：修改參數，`frozenset`，`bytes` 的方法，`%` 格式化，`set` 的運算（`|`、`&`、`update` 等）與 `pop`，值可以是 `None` 的容器，排序 `tuple`，讀寫模組變數，以及沒有型別標註、由物件模式執行的程式。
+**還不行**：修改參數，`frozenset`，`bytes` 的方法，`%` 格式化，值可以是 `None` 的容器，排序 `tuple`，讀寫模組變數，以及沒有型別標註、由物件模式執行的程式。
 
 ## 四、怎麼執行
 
