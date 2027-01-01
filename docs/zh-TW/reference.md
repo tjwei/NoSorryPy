@@ -55,6 +55,8 @@
 | `FASTPY_VERBOSE=1` | 說明哪些函數留在直譯器、原因是什麼 |
 | `FASTPY_REPORT=1` | 搭配 `core run`：結束時說明編譯了什麼 |
 | `FASTPY_FREE=off` | 永遠不放開 GIL |
+| `FASTPY_SOLO=off` | 拿著 GIL 執行時，不讓呼叫使用自己的記憶體 |
+| `FASTPY_REGION=off` | 物件逐一釋放，即使已證明可以一起歸還 |
 | `FASTPY_THREADS=N` | 平行迴圈的執行緒數 |
 | `FASTPY_PARALLEL=1` | 證得出來的迴圈全部平行執行 |
 | `FASTPY_ASSUME="f: n > 0; g: k < 9"` | 前提，不用改檔案 |

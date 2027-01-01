@@ -103,24 +103,37 @@ static int gil_alone(void){ PyThreadState*t=PyInterpreterState_ThreadHead(PyInte
 /* -> 0: it keeps the GIL; or when it let go of it */
 static i64 gil_again; static __thread int gil_done;      /* gil_again: how often a call failed without the GIL and ran again */
 static unsigned char gil_fails[GIL_SITES]; static int gil_skip[GIL_SITES];      /* a function that often fails without the GIL is tried less and less often */
-static i64 c_gil_may(i64 k){ static int off=-1; if(off<0){ const char*e=getenv("FASTPY_FREE"); off=e&&!strcmp(e,"off")?1:e&&!strcmp(e,"always")?2:0; gil_always=off==2; }
-    gil_since=0; gil_done=0; if(off==1||(off!=2&&gil_alone())) return 0;
-    if(off!=2&&gil_skip[k]>0){ gil_skip[k]--; return 0; } i64 t=par_now(); if(off!=2&&gil_last[k]&&gil_last[k]<GIL_WORTH){ gil_since=t; return 0; } return t; }
+/* The copy that needs no Python has another use: memory of its own is cheaper than that of Python, and parts of it go back at once (region.py).  So a function that makes objects
+   (SOLO) may run that copy while it keeps the GIL, also when there are no other threads.  Which of the two is faster is measured: solo_ns, plain_ns. */
+enum { SOLO=1<<20, SOLO_LONG=100000000, SOLO_SHORT=3000, SOLO_AGAIN=256 };
+static i64 solo_ns[GIL_SITES],plain_ns[GIL_SITES],solo_runs; static u32 solo_tick[GIL_SITES]; static __thread int solo; static __thread i64 solo_site; static __thread i64 solo_at;
+static int solo_wins(i64 k){ static int how=-1; if(how<0){ const char*e=getenv("FASTPY_SOLO"); how=e&&!strcmp(e,"off")?0:e&&!strcmp(e,"always")?2:1; } if(how!=1) return how;
+    i64 a=solo_ns[k],b=plain_ns[k]; if(!a) return 1; if(!b) return a>SOLO_LONG; int again=++solo_tick[k]%SOLO_AGAIN==0; return (a<=b)^(again&&(a<b?b<3*a:a<3*b)); }
+static void time_note(i64*at,i64 t){ i64 old=*at; t=old?(3*old+t)/4:t; *at=t>0?t:1; }
+static void solo_over(i64 k){ if(solo) time_note(&solo_ns[k],par_now()-solo_at); else PyEval_RestoreThread(gil_state); }
+static i64 c_gil_may(i64 k){ int own=k>=SOLO; k&=GIL_SITES-1; static int off=-1; if(off<0){ const char*e=getenv("FASTPY_FREE"); off=e&&!strcmp(e,"off")?1:e&&!strcmp(e,"always")?2:0; gil_always=off==2; }
+    stack_here(); cells_here(); gil_since=0; gil_done=0; solo=0; if(off==1) return 0; int alone=off!=2&&gil_alone(); if(alone&&!own) return 0;
+    if(off!=2&&gil_skip[k]>0){ gil_skip[k]--; return 0; }
+    if(own&&alone&&plain_ns[k]&&plain_ns[k]<SOLO_SHORT&&++solo_tick[k]%SOLO_AGAIN) return 0;      /* (over at once: not even worth looking at the clock) */
+    i64 t=par_now(); if(alone||(off!=2&&gil_last[k]&&gil_last[k]<GIL_WORTH)){ if(own&&solo_wins(k)){ solo=1; solo_at=t; solo_site=k; return t; } gil_since=t; return 0; } return t; }
 static void gil_note(i64 k,i64 t){ i64 old=gil_last[k]; t=old&&t<old?(t+old)/2:t; gil_last[k]=t>0?t:1; }      /* (a short call after a long one: the next may be long again) */
-static i64 c_gil_drop(i64 k){ i64 t=c_gil_may(k); if(t){ gil_runs++; gil_state=PyEval_SaveThread(); } return t; }
+static void gil_leave(void){ if(solo){ solo_runs++; return; } gil_runs++; gil_state=PyEval_SaveThread(); }
+static i64 c_gil_drop(i64 k){ i64 t=c_gil_may(k); if(t) gil_leave(); return t; }
 /* The same in two steps, for a call that needs copies of what it is given: what is to be made between them must not take long compared to what the call does. */
 static i64 c_gil_ask(i64 k){ i64 t=c_gil_may(k); if(t) gil_since=t; return t; }
-static int gil_dear(i64 k,i64 ns){ return !gil_always&&gil_last[k]&&4*ns>gil_last[k]; }
-static i64 c_gil_go(void){ gil_since=0; gil_runs++; gil_state=PyEval_SaveThread(); return par_now(); }
-static void c_gil_undo(void){ own_end(); gil_since=par_now(); }
-static void c_gil_take(i64 k,i64 since){ i64 t=par_now()-since; own_end(); PyEval_RestoreThread(gil_state); gil_done=1; gil_note(k,t); stack_here(); if(gil_fails[k]) gil_fails[k]--; }
+static int gil_dear(i64 k,i64 ns){ k&=GIL_SITES-1; return !gil_always&&gil_last[k]&&4*ns>gil_last[k]; }
+static i64 c_gil_go(void){ gil_since=0; gil_leave(); return par_now(); }
+static void c_gil_take(i64 k,i64 since){ k&=GIL_SITES-1; i64 t=par_now()-since; own_end(); solo_over(k); gil_done=1; gil_note(k,t); stack_here(); if(gil_fails[k]) gil_fails[k]--; }
 static void gil_rarely(i64 k){ if(gil_fails[k]<12) gil_fails[k]+=2; gil_skip[k]=1<<gil_fails[k]; }
+static void c_gil_undo(void){ own_end(); if(solo) gil_rarely(solo_site); gil_since=par_now(); }      /* (it would cost too much to copy what it is given) */
 /* like gil_take, when the call has made an object: -> the same as an object of Python.  An argument itself, which the caller still has, is that and no copy */
-static Ro n_gil_give(i64 k,i64 since,PyObject*o){ i64 t=par_now()-since; PyEval_RestoreThread(gil_state); gil_done=1; gil_note(k,t); stack_here(); PyObject*r=NULL; for(int i=0;i<own_tops;i++) if(own_top[i].copy==o) r=Py_NewRef(own_top[i].of);
-    i64 at=par_now(); own_forget(); if(!r) r=own_give(o,0); own_end(); if(!r) PyErr_Clear();
+static Ro n_gil_give(i64 k,i64 since,PyObject*o){ k&=GIL_SITES-1; i64 t=par_now()-since; if(!solo) PyEval_RestoreThread(gil_state); gil_done=1; gil_note(k,t); stack_here(); PyObject*r=NULL; for(int i=0;i<own_tops;i++) if(own_top[i].copy==o) r=Py_NewRef(own_top[i].of);
+    i64 at=par_now(); own_forget(); if(!r) r=own_give(o,0); own_end(); if(!r) PyErr_Clear(); if(solo) solo_over(k);
     if(!gil_always&&5*(par_now()-at)>t) gil_rarely(k); else if(gil_fails[k]) gil_fails[k]--;      /* (most of the work is to make the objects, for which the threads wait for each other: then it had better keep the GIL) */
     return (Ro){!r,r}; }
-static void c_gil_kept(i64 k){ if(gil_done){ gil_done=0; gil_again++; gil_rarely(k); } if(gil_since){ i64 t=par_now()-gil_since; gil_note(k,t); } }
+static void c_gil_kept(i64 k){ int own=k>=SOLO; k&=GIL_SITES-1; if(gil_done){ gil_done=0; gil_again++; gil_rarely(k); } if(gil_since){ i64 t=par_now()-gil_since; gil_note(k,t); if(own) time_note(&plain_ns[k],t); } }
 static PyObject*gil_count(PyObject*_,PyObject*a){ return PyLong_FromLongLong(gil_runs); }
+static PyObject*back_count(PyObject*_,PyObject*a){ return PyLong_FromLongLong(own_backs); }
+static PyObject*solo_count(PyObject*_,PyObject*a){ return PyLong_FromLongLong(solo_runs); }
 static PyObject*gil_lost(PyObject*_,PyObject*a){ return PyLong_FromLongLong(gil_again); }
 static PyObject*own_count(PyObject*_,PyObject*a){ return PyLong_FromLongLong(own_left); }

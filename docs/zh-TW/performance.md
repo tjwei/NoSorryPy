@@ -75,11 +75,13 @@ python benchmarks/pyperf/against_c.py
 | matmul：list 裡的 list | **1.00** | **0.96** | 2.46 | 2.12 | 52.7 |
 | levenshtein：字串 | 1.18 | **0.75** | 2.53 | 6.42 | 104 |
 | quicksort：list、遞迴 | **1.14** | **1.13** | 1.48 | 1.75 | 12.4 |
-| binarytrees：大量小物件 | 1.37 | – | **0.53** | **0.50** | 7.87 |
+| binarytrees：大量小物件 | **0.24** | – | 0.55 | 0.50 | 8.14 |
 | wordcount：字串 dict | **1.23** | 33.7 | 3.34 | 3.80 | 5.51 |
 | 不含 binarytrees 的幾何平均 | 1.17 | 1.50 | 1.92 | 3.44 | 37.6 |
 
-**我們輸在哪裡：** `binarytrees` 會大量建立又丟棄小物件。Node.js 和 PyPy 在這裡用不到我們一半的時間，因為它們的垃圾回收讓這類物件非常便宜。Numba 在 `collatz` 和 `levenshtein` 比較快。
+**`binarytrees`** 會大量建立又丟棄小樹。C 版對每個節點各呼叫一次 `malloc` 和 `free`。NoSorryPy 證明整棵樹可以一起消失，一步就收回記憶體，原始碼沒有改。在 C 裡手動做同樣的事大約 1.2 ms，NoSorryPy 大約 2 ms。
+
+**我們輸在哪裡：** Numba 在 `collatz` 和 `levenshtein` 比較快。PyPy 沿著很長的物件鏈走時比較快：把一個 linked list 建好、反轉、加總（`b_linkedlist.py`，不在表中），它要 1.3 ms，NoSorryPy 2.3，C 2.2。PyPy 在部分官方程式也贏，例如 `deltablue`、`richards`、`scimark_sor`。`deltablue` 的物件互相指成環，又掛在模組變數上，只能交給 CPython 的垃圾回收。
 
 關於其他幾種：
 

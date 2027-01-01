@@ -83,6 +83,7 @@ Before this change, holes in the translation were fixed. For example, in Python 
 | `fuse` | build a list, then one loop reads all of it | a single loop that uses each item as soon as it is made | see below |
 | `bare` | function returns a `float \| None` object | returns "whether there is one" and the number itself; the caller creates the object only when needed | see below |
 | `once` | each loop iteration creates an object with the same contents | made in the first iteration, reused afterwards | see below |
+| `region` | objects that a part of a function has made are freed one by one | their memory goes back in one step | see "Objects that go together" |
 | `borrow` | a local variable that points to an object someone else already holds still increments and decrements the reference count | no counting, used directly | see "Variables that do not count" |
 | `apart` | a variable whose value is a tuple or None creates a tuple on every assignment | one variable per item | see below |
 
@@ -210,6 +211,24 @@ After compilation, the `Ray` is made only in the first iteration, and the same o
 `python3 tests/test_once.py` covers the cases one by one, and `tests/fuzz_once.py` uses random loops. The first run of the random comparison found a bug: when collecting "the things to be computed", an intermediate `__init__` was missed, so a part kept its old contents. The theorem was not wrong; what was wrong was the compiler's check of the premises. Lean does not cover this part, so comparison is still needed. Removing the five safeguards one at a time, the tests detect every one; the same holds for the three conditions of `stays` (always counting the proof as successful, not looking at extra references, not looking at return values).
 
 `FASTPY_ONCE=off` turns it off. At present only objects are handled, not function results that are the same in every iteration.
+
+## Objects that go together: `region`
+
+```python
+for _ in range(n):
+    total += check(make(d))       # the whole tree goes at once; nobody looks at its nodes again
+```
+
+- **Theorem** (`library/region.lean`): a part of a program uses only variables of its own, which are empty before and after it. Then everything else is as it was: the other variables, and every object that was there before. So nothing leads to what the part has made, and its memory can be used again.
+- **Premises** (checked by `core/region.py`): the part begins and ends at the same place in every way through the function; no variable or temporary from outside is used in it, and none from inside after it. Calls are allowed if they are given nothing from outside: a called function can then reach nothing else, which is what the proof of thread safety says (`theorems/threads.py`). Classes with a `__del__` are left out.
+- **Memory**: a call for which thread safety is proved has memory of its own. New objects are cut from one large piece, and the part only moves the end back. This works with one thread too, while the GIL is kept: the first call uses own memory, later ones whichever way was faster.
+- **`early`**: an object goes as soon as its variable is not read any more, where nobody can notice. This makes more parts end in the same place. It is done only in functions that get memory of their own: done everywhere, it made `hexiom` 16% slower.
+
+Result: `binarytrees` 12.7 → 2.2 ms, `linkedlist` 4.3 → 2.3 ms. The other small programs are unchanged, and so are nearly all the official ones: their objects are also changed from outside, so that the proof does not go through.
+
+Tests: `tests/test_region.py` has 24 shapes, some put together by hand because the compiler seldom makes them. `tests/fuzz_region.py` makes random programs with trees and chains, and overwrites all memory that goes back. Each condition was taken out once, and the tests failed each time, except for one (that two parts must not overlap halfway), which the other conditions already rule out.
+
+`FASTPY_REGION=off` and `FASTPY_SOLO=off` turn it off.
 
 ## Variables that do not count: `borrow`
 

@@ -89,6 +89,57 @@ print(safe([0, 4, 7, 5, 2, 6, 1, 3]), safe_by_hand([0, 4, 7, 5, 2, 6, 1, 3]))
 
 定理庫裡有一條定理說：數字彼此靠近時，用位元遮罩數出來的個數和 `len(set(...))` 相同。所以清楚的寫法幾乎不必再付出代價。
 
+第二個例子是記憶體。建一棵樹，看過一遍就丟掉，重複幾千次：
+
+```python
+from __future__ import annotations
+from fastpy import native
+
+
+@native
+class Node:
+    left: Node | None
+    right: Node | None
+
+
+@native
+def make(depth: int) -> Node:
+    if depth == 0:
+        return Node(None, None)
+    return Node(make(depth - 1), make(depth - 1))
+
+
+@native
+def check(tree: Node) -> int:
+    if tree.left is None:
+        return 1
+    return 1 + check(tree.left) + check(tree.right)
+
+
+@native
+def trees(n: int, depth: int) -> int:
+    total = 0
+    for _ in range(n):
+        total += check(make(depth))
+    return total
+
+
+print(trees(1000, 4))
+```
+
+沒有人想在這裡自己管理記憶體。但是 `make` 只收到一個數字，不可能把節點存到別處；`check` 也只是讀。有一條定理說，這種情況下整棵樹可以一次歸還，不必逐一走訪節點。原始碼一個字都不用改：
+
+| `binarytrees`，同一份原始碼 | 時間 |
+|---|--:|
+| NoSorryPy，有這個證明之前 | 12.7 ms |
+| **NoSorryPy，現在** | **2.2 ms** |
+| PyPy 3.11 | 4.4 ms |
+| Node.js 22 | 4.9 ms |
+| C，每個節點各自 `malloc`、`free` | 8.9 ms |
+| CPython 3.14 | 73.5 ms |
+
+（JavaScript 和 C 版用同樣的寫法。如果在 C 裡手動把記憶體整批歸還，仍然比較快，大約 1.2 ms。）
+
 Haskell 也碰過同樣的問題：優雅的定義往往不是最快的。它的主要編譯器 GHC 讓程式設計師寫規則，用一種寫法取代另一種，但不檢查規則是否正確。在這裡，規則要附上證明。
 
 定理庫還很小，目前只對一些寫法有效，不是全部。[有哪些](design/zh-TW/theorems.md)
@@ -105,7 +156,7 @@ Haskell 也碰過同樣的問題：優雅的定義往往不是最快的。它的
 
 ![12 個小程式的平均執行時間和 C 相比](docs/images/languages.zh-TW.svg)
 
-圖中少了第 13 個程式，因為它沒有 Numba 版，而那正是我們輸的一項：大量建立又丟棄小物件時，Node.js 和 PyPy 比 NoSorryPy 快一倍以上。[每個程式的數字，以及我們輸在哪裡](docs/zh-TW/performance.md)
+圖中少了第 13 個程式 `binarytrees`，因為它沒有 Numba 版。[每個程式的數字，以及我們輸在哪裡](docs/zh-TW/performance.md)
 
 **沒有**型別標註的程式也能編譯，但速度和 CPython 差不多。
 

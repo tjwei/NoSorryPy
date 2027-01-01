@@ -39,6 +39,13 @@ class Link:
     n: int
     next: "Link | None"
 @native
+class Loudly:
+    it: "Loud | None"
+@native
+def maybe_loud(n: int) -> int:
+    x = Loudly(Loud(n))
+    return 0 if x.it is None else x.it.n
+@native
 def numbers(n: int) -> int:
     return sum(i * i for i in range(n))
 @native
@@ -319,7 +326,7 @@ def words_change(xs: list[str]) -> int:
 WANT = {"set_both": None, "set_or_to": "it changes 's'", "set_update": "it changes 's'", "set_pops": "it changes 's'", "set_clears": "it changes 's'", "set_maybe": "it changes 's'", "copy_changes": "it changes 'd'", "update_changes": "it changes 'd'", "copy_own": None, "set_back": "it gives back 's'", "set_with": None, "frozen": None,
         "numbers": None, "objects": None, "nested": None, "recursive": None, "through": None, "takes": None, "changes": "it changes 'xs'", "row": "it changes 'm'", "kept": "it changes 'xs'", "looks": None, "back": "it changes 'a'", "through_changes": "it changes 'xs'", "swapped": "it changes 'xs'", "views": None, "sets": "", "table": None,
         "words": None, "tables": None, "dict_changes": "it changes 'd'", "set_changes": "it changes 's'", "in_dict": "it changes 'xs'", "constant": "", "text_keys": None, "gives": None, "prints": "", "module": "variable of the module",
-        "loud": "__del__", "link": "", "deep": "(in 'prints')", "text": None, "count": None, "shown": None,
+        "loud": "__del__", "link": None, "maybe_loud": "can be None", "deep": "(in 'prints')", "text": None, "count": None, "shown": None,
         "gives_back": "it gives back 'xs'", "coded": "a bytes object", "groups": None, "group_read": None, "group_key": None, "group_changes": "it changes 'd'", "group_changes_items": "it changes 'd'", "group_changes_one": "it changes 'd'", "group_sets": "it changes 'd'", "group_holds": "it changes 'xs'", "group_any": "a dict", "in_order": "it sorts", "odd_format": "it formats", "words_change": "it changes 'xs'"}
 p = claims.read(SRC, "x.py")
 good = []

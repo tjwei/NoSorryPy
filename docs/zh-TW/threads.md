@@ -70,12 +70,12 @@ print(count([1, 5, 9], 6))
 
 | | 可以 |
 |---|---|
-| 收到 | 數字、`str`、`buffer`，以及由這些組成的 `list`、`dict`、`set`、`frozenset`、`tuple` 和 `@native` 物件，**前提是只讀不改** |
+| 收到 | 數字、`str`、`buffer`，以及由這些組成的 `list`、`dict`、`set`、`frozenset`、`tuple` 和 `@native` 物件（也可以是 `None`），**前提是只讀不改** |
 | 建立並修改 | 自己的 `list`、`dict`、`set`（包括 `\|`、`&` 等運算、`update`、`pop` 等方法）、`frozenset`、`tuple`、`str` 和 `@native` 物件 |
 | 呼叫 | 遵守同樣規則的其他 `@native` 函數，也可以遞迴 |
 | 回傳 | 數字、`str`，以及自己建立的東西 |
 
-還不行、因此會繼續拿著 GIL 的：修改參數、模組變數、`bytes` 的方法、`%` 格式化、可能放 `None` 的容器、排序 tuple、沒有型別的函數。
+還不行、因此會繼續拿著 GIL 的：修改參數、模組變數、`bytes` 的方法、`%` 格式化、set 裡或 list 中的 tuple 裡的 `None`、排序 tuple、沒有型別的函數。
 
 **別的執行緒可能同時在改參數。** 函數看到的仍是某一瞬間的內容：它使用一份在放開 GIL 之前做好的副本。
 

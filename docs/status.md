@@ -10,7 +10,7 @@
 
 | Part | State | Tested with | Main gaps |
 |---|---|---|---|
-| `@native` | ready to try | 77 test files; random programs compared with CPython | `int` has 64 bits |
+| `@native` | ready to try | 79 test files; random programs compared with CPython | `int` has 64 bits |
 | Exact mode | ready to try | random programs; 93 modules of the standard library pass CPython's tests (1 failure in 20,353) | fields and native lists still have 64 bits; no `async def` |
 | Whole programs (`core run`) | ready to try | CPython's tests, Django (19,749 tests), 230 PyPI packages: same results as in the interpreter | hardly faster without types, starts later |
 | `buffer` | ready to try | random programs compared with `memoryview` | cannot be returned or kept |

@@ -89,6 +89,57 @@ print(safe([0, 4, 7, 5, 2, 6, 1, 3]), safe_by_hand([0, 4, 7, 5, 2, 6, 1, 3]))
 
 A theorem in the library says that for numbers close together, counting the bits of a mask gives the same as `len(set(...))`. So the clear version no longer costs anything to speak of.
 
+The second example is about memory. A tree is built, looked at, and thrown away, a few thousand times:
+
+```python
+from __future__ import annotations
+from fastpy import native
+
+
+@native
+class Node:
+    left: Node | None
+    right: Node | None
+
+
+@native
+def make(depth: int) -> Node:
+    if depth == 0:
+        return Node(None, None)
+    return Node(make(depth - 1), make(depth - 1))
+
+
+@native
+def check(tree: Node) -> int:
+    if tree.left is None:
+        return 1
+    return 1 + check(tree.left) + check(tree.right)
+
+
+@native
+def trees(n: int, depth: int) -> int:
+    total = 0
+    for _ in range(n):
+        total += check(make(depth))
+    return total
+
+
+print(trees(1000, 4))
+```
+
+Nobody wants to manage memory by hand here. But `make` is given only a number, so it cannot store its nodes anywhere else, and `check` only reads them. A theorem says that in such a case the whole tree can go at once, without visiting a single node. The source stays as it is:
+
+| `binarytrees`, the same source | Time |
+|---|--:|
+| NoSorryPy before this proof | 12.7 ms |
+| **NoSorryPy now** | **2.2 ms** |
+| PyPy 3.11 | 4.4 ms |
+| Node.js 22 | 4.9 ms |
+| C, with `malloc` and `free` for each node | 8.9 ms |
+| CPython 3.14 | 73.5 ms |
+
+(The JavaScript and C versions are written in the same way. C that gives all its memory back at once by hand is still faster, at about 1.2 ms.)
+
 Haskell has met the same problem: the elegant definition is often not the fast one. Its main compiler, GHC, lets programmers state rules that replace one by the other, but does not check that they are true. Here, a rule comes with a proof.
 
 The library is still small, so this works for some patterns and not yet for all. [Which ones](design/en/theorems.md)
@@ -105,7 +156,7 @@ And compared with other ways to be fast:
 
 ![Mean running time of 12 small programs compared with C](docs/images/languages.svg)
 
-The picture leaves out a 13th program, because there is no Numba version of it, and it is one that we lose: at making and throwing away many small objects, Node.js and PyPy are more than twice as fast as NoSorryPy. [Each program, and where we lose](docs/performance.md#compared-with-nodejs-numba-and-pypy)
+The picture leaves out a 13th program, `binarytrees`, because there is no Numba version of it. [Each program, and where we lose](docs/performance.md#compared-with-nodejs-numba-and-pypy)
 
 Programs **without** type annotations can be compiled too, but run at about the speed of CPython.
 

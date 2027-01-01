@@ -57,7 +57,9 @@ def data(t):
 
 
 def own_type(t, classes, seen=()):
-    """Can all of an object of this type be made, kept and freed without Python?"""
+    """Can all of an object of this type be made, kept and freed without Python?  (seen: classes that hold each other are all right if nothing else in them stands in the way)"""
+    if ir.head(t) == "opt" and type(t) is tuple:
+        return t[1] in NUMBERS or own_type(t[1], classes, seen)
     if ir.head(t) == "list" and type(t) is tuple:
         return t[1] in NUMBERS or own_type(t[1], classes, seen)
     if t == STR or ir.is_tuple(t) or ir.head(t) == "frozenset":
@@ -66,8 +68,8 @@ def own_type(t, classes, seen=()):
         return data(t[1])
     if ir.head(t) == "dict" and type(t) is tuple:
         return data(t[1]) and (t[2] in NUMBERS or own_type(t[2], classes, seen))
-    if ir.head(t) == "obj" and type(t) is tuple and t[1] != MODULE and t[1] in classes and t[1] not in seen:
-        return all("__del__" not in c.methods and all(u in NUMBERS or own_type(u, classes, (*seen, t[1])) for _, u in c.fields.values())
+    if ir.head(t) == "obj" and type(t) is tuple and t[1] != MODULE and t[1] in classes:
+        return t[1] in seen or all("__del__" not in c.methods and all(u in NUMBERS or own_type(u, classes, (*seen, t[1])) for _, u in c.fields.values())
                    for x in classes[t[1]].below() for c in x.mro())
     return False
 
@@ -159,8 +161,8 @@ class Given:
 class Look:
     """One function: self.access {(writes, place)}, self.puts {(into, what)}, self.calls, and what stands in the way, self.why [(line, reason)]"""
 
-    def __init__(self, f, name, funcs, classes, outside, given, consts):
-        """outside: other code calls it, which can give it anything and take anything; consts: {number of a konst: the string}"""
+    def __init__(self, f, name, funcs, classes, outside, given, consts, nones=()):
+        """outside: other code calls it, which can give it anything and take anything; consts: {number of a konst: the string}; nones: the numbers of None"""
         self.f, self.name, self.funcs, self.classes, self.given = f, name, funcs, classes, given
         self.access, self.puts, self.calls, self.why, self.cold = set(), set(), set(), [], set()
         if outside:
@@ -171,7 +173,7 @@ class Look:
                 self.no(0, f"it gives back {words(f.ret)}")
             elif (x := given.back.get(name)) and not data(f.ret):
                 self.no(0, f"it gives back '{x}', or something in it, and not a copy")
-        self.module = {i.dst.n for b in f.blocks for i in b.ins if i.op == "konst" and i.dst.ty != STR}
+        self.module = {i.dst.n for b in f.blocks for i in b.ins if i.op == "konst" and i.dst.ty != STR and i.mode not in nones}      # (None is never counted)
         self.texts = {i.dst.n: consts.get(i.mode) for b in f.blocks for i in b.ins if i.op == "konst" and i.dst.ty == STR}
         self.boxes = {i.dst.n for b in f.blocks for i in b.ins if i.op == "rt" and i.mode in ("box_int", "box_float", "box_bool") and i.dst}
         line = 0
@@ -312,13 +314,14 @@ class Proof:
         """table: {key: number} of the objects that the functions refer to"""
         self.name, self.why, self.looks = name, [], {}
         consts = {k: key[2] for key, k in (table or {}).items() if key[:2] == ("const", "str")}
+        nones = {k for key, k in (table or {}).items() if key == ("const", "NoneType", None)}
         self.given = Given(name, funcs)
         todo = [(name, None, 0)]
         while todo:
             n, _, line = todo.pop(0)
             if n in self.looks:
                 continue
-            l = self.looks[n] = Look(funcs[n], n, funcs, classes, n == name, self.given, consts)
+            l = self.looks[n] = Look(funcs[n], n, funcs, classes, n == name, self.given, consts, nones)
             for at, why in l.why:
                 self.why.append((at, why) if n == name else (at, f"{why} (in '{n}')"))
             todo += [(g, n, line) for g in sorted(l.calls)]

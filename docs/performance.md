@@ -75,11 +75,13 @@ Thirteen small programs, each with the same algorithm and the same data in every
 | matmul: list of lists | **1.00** | **0.96** | 2.46 | 2.12 | 52.7 |
 | levenshtein: strings | 1.18 | **0.75** | 2.53 | 6.42 | 104 |
 | quicksort: list, recursion | **1.14** | **1.13** | 1.48 | 1.75 | 12.4 |
-| binarytrees: many small objects | 1.37 | – | **0.53** | **0.50** | 7.87 |
+| binarytrees: many small objects | **0.24** | – | 0.55 | 0.50 | 8.14 |
 | wordcount: dict of strings | **1.23** | 33.7 | 3.34 | 3.80 | 5.51 |
 | Geometric mean without binarytrees | 1.17 | 1.50 | 1.92 | 3.44 | 37.6 |
 
-**Where we lose:** `binarytrees` makes and throws away many small objects. Node.js and PyPy need less than half of our time there, because their garbage collectors make such objects very cheaply. Numba is faster at `collatz` and `levenshtein`.
+**`binarytrees`** makes and throws away many small trees. The C program calls `malloc` and `free` for each node. NoSorryPy proves that a whole tree can go at once, and takes its memory back in one step; the source is unchanged. C that does the same by hand takes about 1.2 ms, NoSorryPy about 2.
+
+**Where we lose:** Numba is faster at `collatz` and `levenshtein`. PyPy is faster at following long chains of objects: a linked list that is built, turned round and added up (`b_linkedlist.py`, not in the table) takes it 1.3 ms, NoSorryPy 2.3, C 2.2. PyPy also wins at some of the official programs, such as `deltablue`, `richards` and `scimark_sor`. In `deltablue`, objects point at each other in circles and hang on variables of the module, so that they are left to CPython's garbage collector.
 
 What to know about the others:
 

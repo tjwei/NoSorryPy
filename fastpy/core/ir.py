@@ -290,7 +290,7 @@ RT = {
     "pop": ([L], INT, True),                         # index of the removed last item
     # lists and objects that no other thread sees, without the GIL (rt_own.c).  They fail without an exception
     "o_list_new": ([INT, INT], L, True), "o_list_repeat": ([L, INT], L, True), "o_list_grow": ([L], NONE, True), "o_pop": ([L], INT, True), "o_extend": ([OBJ, OBJ], NONE, True),
-    "o_new": ([OBJ], OBJ, True), "o_drop": ([OBJ], NONE, False), "o_deep": ([], NONE, True), "o_take": ([OBJ, INT], OBJ, True), "o_view": ([OBJ, INT], OBJ, True),
+    "o_new": ([OBJ, INT], OBJ, True), "o_drop": ([OBJ], NONE, False), "o_deep": ([], NONE, True), "o_mark": ([], NONE, True), "o_back": ([], NONE, False), "o_take": ([OBJ, INT], OBJ, True), "o_view": ([OBJ, INT], OBJ, True),
     "too_deep": ([INT], INT, False),                 # the address of a frame that is not in the stack of the thread that entered last
     "gil_drop": ([INT], INT, False), "gil_take": ([INT, INT], NONE, False), "gil_kept": ([INT], NONE, False), "gil_ask": ([INT], INT, False), "gil_go": ([], INT, False), "gil_undo": ([], NONE, False), "gil_give": ([INT, INT, OBJ], OBJ, True),        # see free.py
     "pow_i": ([INT, INT], INT, True),

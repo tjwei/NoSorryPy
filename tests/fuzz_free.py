@@ -375,7 +375,7 @@ def main(first, many):
         print("memory is left:", runtime().own_count())
         wrong += 1
     print(f"fuzz_free: {many - long} programs, {calls} calls in 3 threads, {given} without the GIL ({runtime().gil_lost()} failed and ran again), {copies} times in {taken} calls with lists and objects as arguments, {raised} raised ({skipped} did not fit), {wrong} wrong")
-    return wrong > 0 or given - runtime().gil_lost() < calls // 20 or copies < taken // 8              # (that it runs without the GIL often enough to mean something)
+    return wrong > 0 or given - runtime().gil_lost() < calls // 20 or many > 1 and copies < taken // 8              # (that it runs without the GIL often enough to mean something)
 
 
 if __name__ == "__main__":

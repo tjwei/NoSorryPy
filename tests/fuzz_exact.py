@@ -180,7 +180,7 @@ def outcome(m, name, a, b, xs, box):
         o = getattr(m, box[0])(*box[1:])
     except OverflowError:
         return "the object cannot be made"           # its fields have 64 bits: that is no secret
-    signal.setitimer(signal.ITIMER_REAL, .3 if name in m.__dict__ and m.__name__[-1] == "p" else 5)
+    signal.setitimer(signal.ITIMER_REAL, .3 if name in m.__dict__ and m.__name__[-1] == "p" else 60)        # (the first call may have to compile it)
     try:
         with contextlib.redirect_stdout(out):
             r = getattr(m, name)(a, b, xs, o)

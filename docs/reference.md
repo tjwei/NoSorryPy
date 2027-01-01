@@ -55,6 +55,8 @@ Options of `check`:
 | `FASTPY_VERBOSE=1` | Say which functions stay in the interpreter, and why |
 | `FASTPY_REPORT=1` | With `core run`: say at the end what was compiled |
 | `FASTPY_FREE=off` | Never release the GIL |
+| `FASTPY_SOLO=off` | While the GIL is kept, do not give a call memory of its own |
+| `FASTPY_REGION=off` | Free objects one by one, even where it is proved that they can go together |
 | `FASTPY_THREADS=N` | Threads for parallel loops |
 | `FASTPY_PARALLEL=1` | Share every loop for which that is proved |
 | `FASTPY_ASSUME="f: n > 0; g: k < 9"` | Premises, without changing the file |

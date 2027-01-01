@@ -339,7 +339,7 @@ static void c_leave(PyThreadState*ts,Fr*f){ PyCodeObject*co=(PyCodeObject*)PySta
             if(!PyObject_GC_IsTracked((O)o)) PyObject_GC_Track(o);
             Py_DECREF(o); _PyThreadState_PopFrame(ts,f); return; }
         Py_DECREF(o); }
-    f->stackpointer=f->localsplus; for(int i=0,n=co->co_nlocalsplus;i<n;i++){ uintptr_t v=f->localsplus[i].bits; if(!(v&1)&&v) Py_DECREF((O)v); }
+    f->stackpointer=f->localsplus; for(int i=co->co_nlocalsplus;i--;){ uintptr_t v=f->localsplus[i].bits; if(!(v&1)&&v) Py_DECREF((O)v); }      /* (the last one first, as in _PyFrame_ClearLocals) */
     int own=!(f->f_executable.bits&1); O fn=PyStackRef_AsPyObjectSteal(f->f_funcobj); pop_frame(ts,f); Py_DECREF(fn); if(own) Py_DECREF(co); }
 /* ---- frames for machine code with native types (frames.py): the variables are elsewhere, all else is as above */
 static i64 n_code_at(O fn){ return (i64)(uintptr_t)_PyCode_CODE((PyCodeObject*)((PyFunctionObject*)fn)->func_code); }

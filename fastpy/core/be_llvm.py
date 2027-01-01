@@ -1,6 +1,7 @@
 """IR -> LLVM IR (text) -> machine code, in this process, through llvmlite."""
 from io import open  # (a program may have put something else in builtins)
 import os
+import platform
 import threading
 import re
 
@@ -763,8 +764,56 @@ class Emit:
             self.w(f"  br label %{end}\n{end}:")
             self.fail(self.new(f"icmp ne i64 {self.new(f'phi i64 [ 0, %{m} ], [ {e}, %{slow} ]')}, 0"), i)
             return
+        if i.mode == "o_deep" and FS:                # (`cells` in rt_own.c)
+            a = self.new(f"ptrtoint ptr {self.new('call ptr @llvm.frameaddress.p0(i32 0)')} to i64")
+            far = self.new(f"icmp uge i64 {self.new(f'sub i64 {a}, {self.cells(16)}')}, {self.cells(24)}")
+            self.n += 1
+            ok, look = f"k{self.n}", f"c{self.n}"
+            self.w(f"  br i1 {far}, label %{look}, label %{ok}, !prof !1\n{look}:")
+            bad = self.new(f"icmp ne i64 {self.new('call i64 @rt_o_deep()')}, 0")
+            self.w(f"  br i1 {bad}, label %{i.err.name}, label %{ok}, !prof !1\n{ok}:")
+            return
+        if i.mode == "o_drop":
+            self.w(f"  call void @own_drop(ptr {self.v(i.args[0])})")
+            return
+        if i.mode == "o_new" and FS and i.dst is not None and 0 < i.args[1].v < 30:
+            self.cell_new(i)
+            return
         _, t, raises = RT[i.mode]
         self.finish_call(i, f"{res(t, raises)} @rt_{i.mode.replace('unbox', 'want') if i.other else i.mode}({', '.join(map(self.tv, i.args))})", t, raises)
+
+    def cells(self, at, t="i64"):
+        """What the thread has there in `cells` (rt_own.c)"""
+        return self.new(f"load {t}, ptr addrspace(257) {self.cells_to(at)}")
+
+    def cells_to(self, at):
+        return self.new(f"inttoptr i64 {self.new(f'add i64 {self.new("load i64, ptr @rt_cells_at")}, {at}')} to ptr addrspace(257)")
+
+    def cell_new(self, i):
+        """An object in memory of the call itself: own_cell in rt_own.c, without a call"""
+        t, words = self.v(i.args[0]), i.args[1].v
+        z = (16 + 8 * words + 15) // 16
+        spare = 40 + 8 * z
+        self.n += 1
+        fit, old, new, bump, slow, made, end = (f"{x}{self.n}" for x in ("f", "o", "b", "u", "s", "m", "e"))
+        self.w(f"  br i1 {self.new(f'icmp eq i64 {self.new(f"load i64, ptr {self.gep(t, 32)}")}, {16 + 8 * words}')}, label %{fit}, label %{slow}, !prof !2\n{fit}:")
+        p = self.cells(spare, "ptr")
+        self.w(f"  br i1 {self.new(f'icmp ne ptr {p}, null')}, label %{old}, label %{new}\n{old}:")
+        self.w(f"  store ptr {self.new(f'load ptr, ptr {p}')}, ptr addrspace(257) {self.cells_to(spare)}\n  br label %{made}\n{new}:")
+        q = self.cells(0, "ptr")
+        room = self.new(f"sub i64 {self.cells(8)}, {self.new(f'ptrtoint ptr {q} to i64')}")
+        self.w(f"  br i1 {self.new(f'icmp ult i64 {room}, {16 * z}')}, label %{slow}, label %{bump}, !prof !1\n{bump}:")
+        self.w(f"  store ptr {self.gep(q, 16 * z)}, ptr addrspace(257) {self.cells_to(0)}\n  br label %{made}\n{made}:")
+        o = self.new(f"phi ptr [ {p}, %{old} ], [ {q}, %{bump} ]")
+        self.w(f"  store i64 1, ptr {o}\n  store ptr {t}, ptr {self.gep(o, 8)}")
+        for k in range(words):
+            self.w(f"  store i64 0, ptr {self.gep(o, 16 + 8 * k)}")
+        self.w(f"  br label %{end}\n{slow}:")
+        r = self.new(f"call {{ i64, ptr }} @rt_o_new(ptr {t}, i64 {words})")
+        e, x = self.new(f"extractvalue {{ i64, ptr }} {r}, 0"), self.new(f"extractvalue {{ i64, ptr }} {r}, 1")
+        self.w(f"  br label %{end}\n{end}:")
+        self.set(i, f"phi ptr [ {o}, %{made} ], [ {x}, %{slow} ]")
+        self.fail(self.new(f"icmp ne i64 {self.new(f'phi i64 [ 0, %{made} ], [ {e}, %{slow} ]')}, 0"), i)
 
     def o_arg(self, i):
         self.set(i, f"load ptr, ptr {self.new(f'getelementptr ptr, ptr %args, i64 {self.v(i.args[0])}')}")
@@ -868,6 +917,27 @@ last:
   %t = load i64, ptr @rt_ticks
   %n = add i64 %t, 1
   store i64 %n, ptr @rt_ticks
+  br label %done
+done:
+  ret void
+}
+define internal void @own_drop(ptr %p) #2 {
+  %z = icmp eq ptr %p, null
+  br i1 %z, label %done, label %some
+some:
+  %r = load i32, ptr %p, !tbaa !10
+  %f = icmp slt i32 %r, 0
+  br i1 %f, label %done, label %counted
+counted:
+  %a = and i32 %r, 268435455
+  %l = icmp eq i32 %a, 1
+  br i1 %l, label %last, label %more
+last:
+  call void @rt_o_drop(ptr %p)
+  br label %done
+more:
+  %n = add i32 %r, -1
+  store i32 %n, ptr %p, !tbaa !10
   br label %done
 done:
   ret void
@@ -1032,6 +1102,7 @@ def cstr(s):
     return f'[{len(b)} x i8] c"' + "".join(chr(c) if 32 <= c < 127 and c not in b'"\\' else f"\\{c:02X}" for c in b) + '"'
 
 
+FS = platform.machine() in ("x86_64", "AMD64")       # where the variables of a thread are found by the register fs
 SHIFT = os.environ.get("FASTPY_SHIFT")               # for measuring: every function starts so many bytes behind a multiple of 64.  Where its code lies can make a loop faster or slower, whatever is in it
 
 
@@ -1041,7 +1112,7 @@ def text(funcs):
     code = [x for f in funcs.values() for x in e.recursive(f)]
     code += [e.share(funcs[i.mode[0]]) for f in funcs.values() for b in f.blocks for i in b.ins if i.op == "par"]
     out = [f"@str{k} = private unnamed_addr constant {cstr(s)}" for s, k in strings.items()]
-    out.append("@nobody = private global i64 0\n@empty = private constant [6 x i64] zeroinitializer\n@rt_stack_lo = external global i64\n@rt_moves = external global i64\n@rt_ticks = external global i64\n@rt_structmeta = external global i64\n@rt_none = external global i64\n@rt_int = external global i64\n@rt_float = external global i64\n@rt_epoch_at = external global i64\n@stale = global i64 0")
+    out.append("@nobody = private global i64 0\n@empty = private constant [6 x i64] zeroinitializer\n@rt_stack_lo = external global i64\n@rt_moves = external global i64\n@rt_cells_at = external global i64\n@rt_ticks = external global i64\n@rt_structmeta = external global i64\n@rt_none = external global i64\n@rt_int = external global i64\n@rt_float = external global i64\n@rt_epoch_at = external global i64\n@stale = global i64 0")
     for n, (a, r, raises) in RT.items():
         out.append(f"declare {res(r, raises)} @rt_{n}({', '.join(map(ty, a))})")
     for n, (a, r, raises) in VRT.items():
@@ -1067,7 +1138,6 @@ _ready = False
 def machine(opt, cpu):
     global _ready
     if not _ready:
-        import platform
         if platform.machine() in ("x86_64", "AMD64"):    # it turns conditional moves back into branches, which costs far more than it gains when they are hard to predict
             ll.set_option("fastpy", "-x86-cmov-converter=false")
         ll.set_option("fastpy", "-inlinehint-threshold=800")                  # (much of a small function are the ways out, which are hardly ever taken)

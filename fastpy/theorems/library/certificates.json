@@ -84,6 +84,11 @@
   "gain": 1000000000.0,
   "by": "proof"
  },
+ "region": {
+  "key": "75a92a77206b54d48ce894d8740aacbc2e0bca0408dd536c6fea956ac7dd7681",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
  "stack": {
   "key": "deafffac7e4be3c826a535c0a085ac0dc95592046b1495dd6009b468a655ef14",
   "gain": 1000000000.0,

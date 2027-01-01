@@ -21,7 +21,13 @@ def null(a):
     return isinstance(a, Const) and a.v is None and (a.ty == ANY or is_ref(a.ty))
 
 
-def sweep(f, last=False):
+def gives(i):
+    """Does it let go of a reference?  (o_drop: where the GIL is not held, rt_own.c)"""
+    return i.op == "release" or i.op == "rt" and i.mode == "o_drop"
+
+
+def sweep(f, last=False, unused=False):
+    """unused: also takes away each `load` that nobody looks at (not while a generator is in parts: what a `yield` gives is in none of the blocks then)"""
     if not ON:
         return
     names, other = set(), set()
@@ -81,6 +87,7 @@ def sweep(f, last=False):
         b = todo.pop()
         waits.discard(id(b))
         walk(b, may[id(b)], reach)
+    anywhere = {x.n for b in f.blocks for i in (*b.ins, b.term) for a in i.args for x in (a if isinstance(a, tuple) else (a,)) if isinstance(x, Temp)}
     for b in f.blocks:
         if id(b) not in seen:
             continue
@@ -89,12 +96,15 @@ def sweep(f, last=False):
             for a in i.args:
                 for x in a if isinstance(a, tuple) else (a,):
                     if isinstance(x, Temp):
-                        used.setdefault(x.n, []).append(i.op)
+                        used.setdefault(x.n, []).append("release" if gives(i) else i.op)
         s, nothing, out = may[id(b)], set(), []
         for i in b.ins:
             count[0] += 1
             m = bit.get(i.mode) if i.op in ("load", "store") else None
             if m is not None and i.op == "load":
+                if unused and i.dst.n not in anywhere:
+                    count[1] += 1
+                    continue
                 if not s & m:
                     nothing.add(i.dst.n)
                     if all(o == "release" for o in used.get(i.dst.n, ())):
@@ -108,7 +118,7 @@ def sweep(f, last=False):
                     s &= ~m
                 else:
                     s |= m
-            elif i.op == "release" and isinstance(i.args[0], Temp) and i.args[0].n in nothing:
+            elif gives(i) and isinstance(i.args[0], Temp) and i.args[0].n in nothing:
                 count[1] += 1
                 continue
             out.append(i)

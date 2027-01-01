@@ -8,7 +8,7 @@ import os
 import sys
 import types
 
-from . import apart, assume, bare, borrow, empty, exact, frames, free, fuse, generators, ir, once, parallel, passes, push, resume, stack
+from . import apart, assume, bare, borrow, empty, exact, frames, free, fuse, generators, ir, once, parallel, passes, push, region, resume, stack
 from .check import MODULE, Diag, Module, Sig
 from .lower import Entry, Lower
 from ..theorems import rules as theorems
@@ -275,12 +275,14 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
         m.once = once.once(funcs, m.table, {n: c for n, c in m.classes.items() if n != MODULE}, gens)
     if optimize and theorems.proved("stack"):
         m.placed = stack.place(funcs, m.table, {n: c for n, c in m.classes.items() if n != MODULE}, theorems.proved("lend"))
+    if optimize and theorems.proved("region") and theorems.proved("threads"):
+        region.early(funcs, free.own(funcs, [n for n in m.funcs if n not in gens], classes_ := {n: c for n, c in m.classes.items() if n != MODULE}, m.table), classes_)
     if optimize and theorems.proved("borrow"):
         m.borrowed = borrow.borrow(funcs, m.table, {n: c for n, c in m.classes.items() if n != MODULE})
     if chosen_fns and m.exact and frames.ON:
         frames.add(funcs, m.sums, framed, m.table, exact)
     if optimize and theorems.proved("threads"):
-        m.free, m.held_gil, reads = free.free(funcs, [n for n in m.funcs if n not in gens], {n: c for n, c in m.classes.items() if n != MODULE}, file, m.table)
+        m.free, m.held_gil, reads, m.parts = free.free(funcs, [n for n in m.funcs if n not in gens], {n: c for n, c in m.classes.items() if n != MODULE}, file, m.table)
         for n in reads:
             m.funcs[n].only_reads = True
         for n, why in m.held_gil.items():

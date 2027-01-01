@@ -11,7 +11,7 @@ import zlib
 from .ir import BOOL, INT, NONE, OBJ, Block, Const, Func, Instr, is_buf, is_ref
 from .parallel import Quiet
 
-SITES = 4096                                         # (rt_par.c)
+SITES, SOLO = 4096, 1 << 20                                         # (rt_par.c)
 
 
 HEAVY = {"sort", "to_list", "slice", "extend", "list_repeat", "binop", "list_find", "list_count", "find_int", "find_float", "dict_copy", "dict_update", "set_copy", "frozen_new", "fs_op", "fs_cmp", "rich"}
@@ -40,7 +40,9 @@ def long(f):
 
 def free(funcs, names, classes, key="", table=None):
     """-> names of the functions that run without the GIL, {name: [(line, why not)]} of others, and the names of all that change nothing they are given"""
+    from ..theorems import rules as theorems
     from ..theorems import threads
+    from . import region
     done, new, why, reads = [], {}, {}, set()
     table = {} if table is None else table
     texts = {k: key for key, k in table.items() if key[:2] == ("const", "str")}
@@ -62,14 +64,58 @@ def free(funcs, names, classes, key="", table=None):
             if g + "$o" not in new:
                 q = Quiet(g + "$o", l.f.params, l.f.ret, l.f, l.cold, threads.TWINS, fixed, l.texts)
                 q.blocks(l.f.blocks)
-                new[g + "$o"] = q.finish()
+                new[g + "$o"] = o = uncounted(q.finish())
+                for i in (i for b in o.blocks for i in b.ins if i.op == "rt" and i.mode == "o_new"):           # how many fields it has, if that is known
+                    i.args.append(Const(len(classes[i.dst.ty[1]].fields) if type(i.dst.ty) is tuple and i.dst.ty[1] in classes else 0, INT))
         records = [next(i.args[0] for b in e.blocks for i in b.ins if i.dst is a) for a, (_, t) in zip(calls[0].args, funcs[n].params) if is_buf(t)]
-        new[n + "$free"] = either(funcs[n], n, zlib.crc32(f"{key}:{n}".encode()) % SITES)
+        new[n + "$free"] = either(funcs[n], n, zlib.crc32(f"{key}:{n}".encode()) % SITES + SOLO * any(makes(new[g + "$o"]) for g in p.looks))
         calls[0].mode = n + "$free"
         calls[0].args = [*calls[0].args, *records]
         done.append(n)
+    parts = 0
+    if theorems.proved("region"):
+        makers = region.makers(new)
+        parts = sum(region.give_back(f, classes, makers) for n, f in new.items() if n.endswith("$o"))
     funcs.update(new)
-    return done, why, reads
+    return done, why, reads, parts
+
+
+def own(funcs, names, classes, table):
+    """The functions that will get a copy with memory of its own, and make objects or call others that do"""
+    from ..theorems import threads
+    new = {n for n, f in funcs.items() if any(i.op == "rt" and i.mode == "new" or i.op == "tuple" for b in f.blocks for i in b.ins)}
+    out, looks = set(), []
+    for n in names if new else ():
+        if funcs.get(n) is not None and funcs[n].blocks and n not in out:
+            p = threads.Proof(n, funcs, classes, table)
+            if not p.why:
+                out |= set(p.looks)
+                looks.append(p.looks)
+    more = True
+    while more:
+        more = False
+        for l in looks:
+            for g in l:
+                if g not in new and any(c in new for c in l[g].calls):
+                    new.add(g)
+                    more = True
+    return out & new
+
+
+def makes(f):
+    """Does it make objects?  Then its copy may be faster even if nothing else runs meanwhile (SOLO in rt_par.c)"""
+    return any(i.op == "rt" and i.mode in ("o_new", "o_tuple") for b in f.blocks for i in b.ins)
+
+
+def uncounted(f):
+    """Nobody counts the references to None, nor those to the fixed strings"""
+    fixed = {i.dst.n for b in f.blocks for i in b.ins if i.op == "konst"}
+    for b in f.blocks:
+        for i in b.ins:
+            if i.op == "copy" and getattr(i.args[0], "n", None) in fixed:
+                fixed.add(i.dst.n)
+        b.ins = [i for i in b.ins if i.op != "retain" or getattr(i.args[0], "n", None) not in fixed]
+    return f
 
 
 def recursive(looks):
