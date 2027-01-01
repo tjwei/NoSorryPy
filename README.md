@@ -47,6 +47,52 @@ def sieve(n: int) -> list[int]:
 
 > **Status: a research prototype in development. Do not use it in production.** It has been tested on one Linux x86-64 machine with CPython 3.14. Running threads without the GIL is new. See [what works and what does not](docs/status.md).
 
+## Made for the age of AI
+
+Python won because it is easy to **write**. When an AI writes the program, that counts for less. What counts is that a person can still **read** it, and know what it does.
+
+So we divide the work:
+
+- **In front, for people:** short, plain Python.
+- **Behind it, for machines:** the types and proofs that nobody enjoys writing. An AI can write them, and it need not be trusted, because Lean checks each proof.
+
+This mends an old problem too. In Python you often choose between code that is clear but slow and code that is fast but ugly. A proof that both mean the same joins them: **you read the clear one, and the fast one runs.** Are all queens on different diagonals?
+
+```python
+from fastpy import native
+
+
+@native
+def safe(cols: list[int]) -> bool:                    # clear
+    n = len(cols)
+    return len(set(cols[i] + i for i in range(n))) == n
+
+
+@native
+def safe_by_hand(cols: list[int]) -> bool:            # fast, but what does it do?
+    seen = 0
+    for i in range(len(cols)):
+        bit = 1 << (cols[i] + i)
+        if seen & bit:
+            return False
+        seen |= bit
+    return True
+
+
+print(safe([0, 4, 7, 5, 2, 6, 1, 3]), safe_by_hand([0, 4, 7, 5, 2, 6, 1, 3]))
+```
+
+| One million checks | `safe` | `safe_by_hand` |
+|---|--:|--:|
+| CPython 3.14 | 357 ms | 249 ms |
+| NoSorryPy | 5.6 ms | 4.8 ms |
+
+A theorem in the library says that for numbers close together, counting the bits of a mask gives the same as `len(set(...))`. So the clear version no longer costs anything to speak of.
+
+Haskell has met the same problem: the elegant definition is often not the fast one. Its main compiler, GHC, lets programmers state rules that replace one by the other, but does not check that they are true. Here, a rule comes with a proof.
+
+The library is still small, so this works for some patterns and not yet for all. [Which ones](design/en/theorems.md)
+
 ## What you can do with it
 
 ### Run number-crunching Python close to the speed of C

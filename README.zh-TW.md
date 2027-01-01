@@ -47,6 +47,52 @@ def sieve(n: int) -> list[int]:
 
 > **狀態：開發中的研究原型，不要用在正式環境。** 只在一台 Linux x86-64 機器、CPython 3.14 上測過；多執行緒放開 GIL 的部分很新。見[哪些能用、哪些還不行](docs/zh-TW/status.md)。
 
+## 為 AI 時代而做
+
+Python 受歡迎，是因為容易**寫**。當程式由 AI 來寫，這個優勢就變小了；重要的是人仍然**讀**得懂，知道程式在做什麼。
+
+所以我們把工作分開：
+
+- **前面給人看：** 簡短、直白的 Python。
+- **後面給機器看：** 沒人喜歡寫的型別和證明。這些可以交給 AI 寫，而且不必信任它，因為每個證明都由 Lean 檢查。
+
+這也補上一個老問題。寫 Python 常要在「清楚但慢」和「快但難看」之間選。只要證明兩者意思相同，就能連起來：**你讀的是清楚的版本，跑的是快的版本。** 例如，檢查每個皇后是否都在不同的斜線上：
+
+```python
+from fastpy import native
+
+
+@native
+def safe(cols: list[int]) -> bool:                    # 清楚
+    n = len(cols)
+    return len(set(cols[i] + i for i in range(n))) == n
+
+
+@native
+def safe_by_hand(cols: list[int]) -> bool:            # 快，但看得出在做什麼嗎？
+    seen = 0
+    for i in range(len(cols)):
+        bit = 1 << (cols[i] + i)
+        if seen & bit:
+            return False
+        seen |= bit
+    return True
+
+
+print(safe([0, 4, 7, 5, 2, 6, 1, 3]), safe_by_hand([0, 4, 7, 5, 2, 6, 1, 3]))
+```
+
+| 檢查一百萬次 | `safe` | `safe_by_hand` |
+|---|--:|--:|
+| CPython 3.14 | 357 ms | 249 ms |
+| NoSorryPy | 5.6 ms | 4.8 ms |
+
+定理庫裡有一條定理說：數字彼此靠近時，用位元遮罩數出來的個數和 `len(set(...))` 相同。所以清楚的寫法幾乎不必再付出代價。
+
+Haskell 也碰過同樣的問題：優雅的定義往往不是最快的。它的主要編譯器 GHC 讓程式設計師寫規則，用一種寫法取代另一種，但不檢查規則是否正確。在這裡，規則要附上證明。
+
+定理庫還很小，目前只對一些寫法有效，不是全部。[有哪些](design/zh-TW/theorems.md)
+
 ## 能做什麼
 
 ### 讓大量計算的 Python 接近 C 的速度
