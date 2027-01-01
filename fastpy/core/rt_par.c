@@ -101,10 +101,16 @@ enum { GIL_SITES=4096, GIL_WORTH=100000 };
 static i64 gil_last[GIL_SITES],gil_runs; static __thread PyThreadState*gil_state; static __thread i64 gil_since;
 static int gil_alone(void){ PyThreadState*t=PyInterpreterState_ThreadHead(PyInterpreterState_Get()); return !t||!PyThreadState_Next(t); }
 /* -> 0: it keeps the GIL; or when it let go of it */
-static i64 c_gil_drop(i64 k){ static int off=-1; if(off<0){ const char*e=getenv("FASTPY_FREE"); off=e&&!strcmp(e,"off")?1:e&&!strcmp(e,"always")?2:0; }
+static int gil_always;
+static i64 c_gil_may(i64 k){ static int off=-1; if(off<0){ const char*e=getenv("FASTPY_FREE"); off=e&&!strcmp(e,"off")?1:e&&!strcmp(e,"always")?2:0; gil_always=off==2; }
     gil_since=0; if(off==1||(off!=2&&gil_alone())) return 0;
-    i64 t=par_now(); if(off!=2&&gil_last[k]&&gil_last[k]<GIL_WORTH){ gil_since=t; return 0; }
-    gil_runs++; gil_state=PyEval_SaveThread(); return t; }
+    i64 t=par_now(); if(off!=2&&gil_last[k]&&gil_last[k]<GIL_WORTH){ gil_since=t; return 0; } return t; }
+static i64 c_gil_drop(i64 k){ i64 t=c_gil_may(k); if(t){ gil_runs++; gil_state=PyEval_SaveThread(); } return t; }
+/* The same in two steps, for a call that needs copies of what it is given: what is to be made between them must not take long compared to what the call does. */
+static i64 c_gil_ask(i64 k){ i64 t=c_gil_may(k); if(t) gil_since=t; return t; }
+static int gil_dear(i64 k,i64 ns){ return !gil_always&&gil_last[k]&&4*ns>gil_last[k]; }
+static i64 c_gil_go(void){ gil_since=0; gil_runs++; gil_state=PyEval_SaveThread(); return par_now(); }
+static void c_gil_undo(void){ own_end(); gil_since=par_now(); }
 static void c_gil_take(i64 k,i64 since){ i64 t=par_now()-since; own_end(); PyEval_RestoreThread(gil_state); gil_last[k]=t>0?t:1; stack_here(); }
 static void c_gil_kept(i64 k){ if(gil_since){ i64 t=par_now()-gil_since; gil_last[k]=t>0?t:1; } }
 static PyObject*gil_count(PyObject*_,PyObject*a){ return PyLong_FromLongLong(gil_runs); }

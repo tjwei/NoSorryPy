@@ -4,11 +4,14 @@
                steps, the memory is the same as if the whole call had happened in one moment: before everything that the others did, or after it.  That is what
                holding the GIL gives.
    `unseen`    how to know it for what the call has made itself: an object whose address the call has put nowhere but into such objects is known to nobody else.
-   `enough`, `stays`   the small check of what the compiler has found in a function (fastpy/theorems/threads.py) gives both.
+   `copied`    what the call is given, others can see and change.  If the call only reads it, a copy is made in one moment, with the GIL, and the call reads the copy:
+               then everything is as if the whole call had happened in that moment.  The others may write what was copied as they like.
+   `enough`, `stays`, `taken`   the small check of what the compiler has found in a function (fastpy/theorems/threads.py) gives all three.
 
    What a place in memory can be, for the call:
      own       made by this call, and its address was not given away.  It may be read and written.
      fixed     nobody writes it while the call runs: it never changes, or whoever could change it waits.  It may be read.
+     given     others may read and write it, and there is a copy for this call.  It may be read, which means that the copy is read.
      common    anything else, also the count of the references to an object that others can see.  It may not be touched. -/
 namespace Threads
 
@@ -95,6 +98,130 @@ theorem moment (l : Mix) (h : ∀ p ∈ l, Honest p.2) (a : Alone l) (who : Bool
       simp only [Bool.not_not] at t
       rw [t]
 
+/- A copy of what the call is given.  g: these places; c: where the copy of each of them is -/
+
+/-- what memory looks like for somebody who finds the copy where the original is -/
+def view (g : Nat → Bool) (c : Nat → Nat) (m : Mem) : Mem := fun a => if g a then m (c a) else m a
+
+def IsCopy (g : Nat → Bool) (c : Nat → Nat) (a : Nat) : Prop := ∃ b, g b = true ∧ a = c b
+
+open Classical in
+/-- The same step, but it reads the copy. -/
+noncomputable def Step.instead (g : Nat → Bool) (c : Nat → Nat) (s : Step) : Step where
+  reads a := (∃ b, g b = true ∧ s.reads b ∧ a = c b) ∨ (g a = false ∧ s.reads a)
+  writes := s.writes
+  run m := fun a => if s.writes a then s.run (view g c m) a else m a
+
+open Classical in
+/-- The step that makes the copy -/
+noncomputable def take (g : Nat → Bool) (c : Nat → Nat) : Step where
+  reads a := g a = true
+  writes := IsCopy g c
+  run m := fun a => if h : IsCopy g c a then m h.choose else m a
+
+open Classical in
+theorem Step.instead_honest (g : Nat → Bool) (c : Nat → Nat) (s : Step) (h : Honest s) : Honest (s.instead g c) where
+  keeps m a w := ite_eq_right w
+  same m m' a w r := by
+    show (if s.writes a then _ else _) = (if s.writes a then _ else _)
+    have w : s.writes a := w
+    rw [ite_eq_left w, ite_eq_left w]
+    refine h.same _ _ a w fun b rb => ?_
+    unfold view
+    by_cases e : g b = true
+    · rw [ite_eq_left e, ite_eq_left e]; exact r _ (.inl ⟨b, e, rb, rfl⟩)
+    · rw [ite_eq_right e, ite_eq_right e]; exact r _ (.inr ⟨by simpa using e, rb⟩)
+
+def steps (who : Bool) (l : List Step) : Mix := l.map (who, ·)
+
+/-- m is what the call finds, m' what it would find without a copy -/
+def Alike (g : Nat → Bool) (c : Nat → Nat) (m m' : Mem) : Prop := (∀ a, ¬ IsCopy g c a → m a = m' a) ∧ ∀ b, g b = true → m (c b) = m' b
+
+open Classical in
+theorem body_alike (g : Nat → Bool) (c : Nat → Nat) (body : List Step) (h : ∀ s ∈ body, Honest s) (w : ∀ s ∈ body, ∀ a, g a = true → ¬ s.writes a)
+    (n : ∀ s ∈ body, ∀ a, IsCopy g c a → ¬ (s.reads a ∨ s.writes a)) (m m' : Mem) (e : Alike g c m m') :
+    Alike g c (exec (steps true (body.map (·.instead g c))) m) (exec (steps true body) m') := by
+  induction body generalizing m m' with
+  | nil => exact e
+  | cons s l ih =>
+    refine ih (fun t x => h t (by simp [x])) (fun t x => w t (by simp [x])) (fun t x => n t (by simp [x])) _ _ ?_
+    have hs := h s (by simp)
+    have ns := n s (by simp)
+    refine ⟨fun a na => ?_, fun b gb => ?_⟩
+    · show (if s.writes a then _ else _) = _
+      by_cases x : s.writes a
+      · rw [ite_eq_left x]
+        refine hs.same _ _ a x fun b rb => ?_
+        unfold view
+        by_cases y : g b = true
+        · rw [ite_eq_left y]; exact e.2 b y
+        · rw [ite_eq_right y]; exact e.1 b fun z => ns b z (.inl rb)
+      · rw [ite_eq_right x, hs.keeps _ a x]; exact e.1 a na
+    · show (if s.writes (c b) then _ else _) = _
+      rw [ite_eq_right fun x => ns (c b) ⟨b, gb, rfl⟩ (.inr x), hs.keeps _ b (w s (by simp) b gb)]
+      exact e.2 b gb
+
+theorem others_alike (g : Nat → Bool) (c : Nat → Nat) (l : Mix) (h : ∀ p ∈ l, Honest p.2) (n : ∀ p ∈ l, ∀ a, IsCopy g c a → ¬ (p.2.reads a ∨ p.2.writes a))
+    (m m' : Mem) (e : ∀ a, ¬ IsCopy g c a → m a = m' a) : ∀ a, ¬ IsCopy g c a → exec l m a = exec l m' a := by
+  induction l generalizing m m' with
+  | nil => exact e
+  | cons p l ih =>
+    refine ih (fun q x => h q (by simp [x])) (fun q x => n q (by simp [x])) _ _ fun a na => ?_
+    have hp := h p (by simp)
+    by_cases x : p.2.writes a
+    · exact hp.same _ _ a x fun b rb => e b fun z => n p (by simp) b z (.inl rb)
+    · rw [hp.keeps _ a x, hp.keeps _ a x]; exact e a na
+
+open Classical in
+/-- before: what happened until the copy is made; after: what happens then, the steps of the call (`body`, which read the copy) among those of the others.
+    It is as if the whole call, with the original, had happened when the copy was made.  Nobody but the call ever looks at the copy. -/
+theorem copied (g : Nat → Bool) (c : Nat → Nat) (one : ∀ a b, g a = true → g b = true → c a = c b → a = b)
+    (before after : Mix) (body : List Step) (is : of true after = steps true (body.map (·.instead g c)))
+    (hb : ∀ s ∈ body, Honest s) (ho : ∀ s, (false, s) ∈ after → Honest s)
+    (w : ∀ s ∈ body, ∀ a, g a = true → ¬ s.writes a) (n : ∀ s ∈ body, ∀ a, IsCopy g c a → ¬ (s.reads a ∨ s.writes a))
+    (no : ∀ s, (false, s) ∈ after → ∀ a, IsCopy g c a → ¬ (s.reads a ∨ s.writes a))
+    (alone : ∀ s ∈ body, ∀ t, (false, t) ∈ after → ∀ a, (s.writes a → ¬ (t.reads a ∨ t.writes a)) ∧ (t.writes a → g a = false → ¬ (s.reads a ∨ s.writes a))) (m : Mem) :
+    ∀ a, ¬ IsCopy g c a → exec (before ++ (true, take g c) :: after) m a = exec (before ++ steps true body ++ of false after) m a := by
+  have mine : ∀ s, (true, s) ∈ after → ∃ t ∈ body, s = t.instead g c := by
+    intro s hs
+    have x : (true, s) ∈ of true after := by simp [of, hs]
+    rw [is] at x
+    simp only [steps, List.mem_map] at x
+    obtain ⟨_, ⟨t, ht, rfl⟩, e⟩ := x
+    exact ⟨t, ht, (Prod.mk.inj e).2.symm⟩
+  have honest : ∀ p ∈ after, Honest p.2 := by
+    rintro ⟨who, s⟩ hp
+    cases who with
+    | false => exact ho s hp
+    | true => obtain ⟨t, ht, rfl⟩ := mine s hp; exact t.instead_honest g c (hb t ht)
+  have al : Alone after := by
+    intro who s s' a hs hs' x y
+    cases who with
+    | true =>
+      obtain ⟨t, ht, rfl⟩ := mine s hs
+      exact (alone t ht s' hs' a).1 x y
+    | false =>
+      obtain ⟨t, ht, rfl⟩ := mine s' hs'
+      rcases y with (⟨b, gb, _, e⟩ | ⟨ga, r⟩) | wr
+      · exact no s hs a ⟨b, gb, e⟩ (.inr x)
+      · exact (alone t ht s hs a).2 x ga (.inl r)
+      · by_cases ga : g a = true
+        · exact w t ht a ga wr
+        · exact (alone t ht s hs a).2 x (by simpa using ga) (.inr wr)
+  intro a na
+  rw [exec_append, exec, moment after honest al true, is, exec_append, exec_append, exec_append]
+  refine others_alike g c (of false after) (fun p x => honest p (List.mem_filter.mp x).1) ?_ _ _ ?_ a na
+  · rintro ⟨who, s⟩ x
+    have y := List.mem_filter.mp x
+    have : who = false := by simpa using y.2
+    subst this
+    exact no s y.1
+  · refine (body_alike g c body hb w n _ _ ⟨fun b nb => ?_, fun b gb => ?_⟩).1
+    · exact dite_eq_right nb
+    · have x : IsCopy g c (c b) := ⟨b, gb, rfl⟩
+      show (if h : IsCopy g c (c b) then _ else _) = _
+      rw [dite_eq_left x, ← one b x.choose gb x.choose_spec.1 x.choose_spec.2]
+
 /- Who knows the address of what -/
 
 structure World where
@@ -159,7 +286,7 @@ theorem unseen (V : Nat → Prop) (w w' : World) (l : List Act) (start : Hidden 
 /- What the compiler has found in a function and in all that it calls -/
 
 inductive Place where
-  | own | fixed | common
+  | own | fixed | given | common
 deriving DecidableEq
 
 structure Access where
@@ -171,6 +298,7 @@ def fine (l : List Access) : Bool :=
   l.all fun x => match x.place with
     | .own => true
     | .fixed => !x.write
+    | .given => false
     | .common => false
 
 /-- The call does no more than the accesses say; `is p a`: the address a is a place of the kind p. -/
@@ -208,8 +336,48 @@ theorem enough (l : List Access) (ok : fine l = true) : Safe l := by
       cases e : y.place with
       | own => exact ((o t ht a).1 (e ▸ yp)) (.inr w)
       | fixed => exact ((o t ht a).2 (e ▸ yp)) w
+      | given => simp [e] at this
       | common => simp [e] at this
   exact ⟨moment m h a true s, moment m h a false s⟩
+
+/-- As `fine`, for a call that gets a copy of what it is given -/
+def reads (l : List Access) : Bool :=
+  l.all fun x => match x.place with
+    | .own => true
+    | .fixed => !x.write
+    | .given => !x.write
+    | .common => false
+
+/-- As if the call had happened in the moment when the copy was made: everywhere but in the copy itself, memory is the same.  g: what was copied. -/
+def Taken (l : List Access) : Prop :=
+  ∀ (is : Place → Nat → Prop) (g : Nat → Bool) (c : Nat → Nat) (before after : Mix) (body : List Step),
+    (∀ a, is .given a ↔ g a = true) → (∀ a b, g a = true → g b = true → c a = c b → a = b) →
+    (∀ a, g a = true → ¬ is .own a ∧ ¬ is .fixed a) →                                    -- a place is of one kind
+    of true after = steps true (body.map (·.instead g c)) → (∀ s ∈ body, Honest s) → (∀ s, (false, s) ∈ after → Honest s) →
+    Does l is (steps true body) → Others is after →
+    (∀ s ∈ body, ∀ a, IsCopy g c a → ¬ (s.reads a ∨ s.writes a)) → (∀ s, (false, s) ∈ after → ∀ a, IsCopy g c a → ¬ (s.reads a ∨ s.writes a)) →
+    ∀ m a, ¬ IsCopy g c a → exec (before ++ (true, take g c) :: after) m a = exec (before ++ steps true body ++ of false after) m a
+
+theorem taken (l : List Access) (ok : reads l = true) : Taken l := by
+  intro is g c before after body ig one kinds b hb ho d o n no m
+  have ok := List.all_eq_true.mp ok
+  have mem : ∀ s ∈ body, (true, s) ∈ steps true body := fun s h => List.mem_map.mpr ⟨s, h, rfl⟩
+  have writes : ∀ s ∈ body, ∀ a, s.writes a → is .own a := by
+    intro s h a w
+    obtain ⟨y, yl, yw, yp⟩ := (d s (mem s h) a).1 w
+    have := ok y yl
+    cases e : y.place <;> simp only [e, yw, Bool.not_true, Bool.false_eq_true] at this
+    exact e ▸ yp
+  refine copied g c one before after body b hb ho (fun s h a ga w => (kinds a ga).1 (writes s h a w)) n no (fun s h t ht a => ⟨fun w => (o t ht a).1 (writes s h a w), fun w ga x => ?_⟩) m
+  rcases x with x | x
+  · obtain ⟨y, yl, yp⟩ := (d s (mem s h) a).2 x
+    have := ok y yl
+    cases e : y.place with
+    | own => exact (o t ht a).1 (e ▸ yp) (.inr w)
+    | fixed => exact (o t ht a).2 (e ▸ yp) w
+    | given => have := (ig a).1 (e ▸ yp); simp [this] at ga
+    | common => simp [e] at this
+  · exact (o t ht a).1 (writes s h a x) (.inr w)
 
 /-- Where the program of the call puts the address of an object: an object of the kind `into` gets one of the kind `what`. -/
 structure Put where
@@ -246,9 +414,9 @@ theorem stays (l : List Put) (ok : kept l = true) : Private l := by
     simp only [x1 hv, bne_self_eq_false, Bool.false_or, beq_iff_eq] at this
     exact x2 this
 
-def Statement : Prop := (∀ l, fine l = true → Safe l) ∧ ∀ l, kept l = true → Private l
+def Statement : Prop := (∀ l, fine l = true → Safe l) ∧ (∀ l, kept l = true → Private l) ∧ ∀ l, reads l = true → Taken l
 
-theorem proof : Statement := ⟨enough, stays⟩
+theorem proof : Statement := ⟨enough, stays, taken⟩
 
 end Threads
 

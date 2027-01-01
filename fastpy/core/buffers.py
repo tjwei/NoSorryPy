@@ -54,7 +54,7 @@ def compile_(f, strided=False):
         if n in defs and n not in chosen and (n == f.__name__ or is_native(defs[n])):
             chosen.add(n)
             todo += [x.func.id for x in ast.walk(defs[n]) if isinstance(x, ast.Call) and isinstance(x.func, ast.Name)]
-    chosen |= {f"{c.name}.{d.name}" for c in tree.body if isinstance(c, ast.ClassDef) and is_native(c) for d in c.body if isinstance(d, ast.FunctionDef)}
+    chosen |= {f"{c.name}.{d.name}" for c in tree.body if isinstance(c, ast.ClassDef) and is_native(c) and c.name in f.__globals__ for d in c.body if isinstance(d, ast.FunctionDef)}
     known = {id(getattr(fastpy, n)): n for n in NAMES if n != "f64"}
     names = {k: known[id(v)] for k, v in g.items() if id(v) in known and v is not float}
     funcs, diags, m = driver.build(tree, path, names=names, chosen=chosen, strided=strided)

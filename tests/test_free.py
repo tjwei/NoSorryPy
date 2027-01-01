@@ -1,11 +1,12 @@
 """Functions of numbers run without the GIL when there are other threads: the same answers and exceptions, and others go on meanwhile"""
+import array
 import os
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from fastpy import native
+from fastpy import buffer, native, u8
 from fastpy.core import driver
 from fastpy.core.runtime import runtime
 
@@ -131,8 +132,7 @@ short(50_000_000)
 short(50_000_000)
 expect("a long call after many short ones", runs() - n >= 1)
 n = runs()
-listed(list(range(200000)))
-expect("a function with a list keeps it", runs() == n)
+expect("a function that reads a list", listed(list(range(2_000_000))) == 1999999000000 and runs() == n + 1)
 stop = True
 t.join()
 
@@ -145,7 +145,9 @@ for src, good in {
     "@native\ndef f(n: int) -> int:\n    for i in range(n):\n        print(i)\n    return n\n": False,
     "xs: list[int] = [1, 2]\n@native\ndef f(n: int) -> int:\n    s = 0\n    for i in range(n):\n        s += xs[0]\n    return s\n": False,
     "k: int = 0\n@native\ndef f(n: int) -> int:\n    global k\n    for i in range(n):\n        k += i\n    return k\n": False,
-    "@native\ndef f(xs: list[int]) -> int:\n    s = 0\n    for x in xs:\n        s += x\n    return s\n": False,
+    "@native\ndef f(xs: list[int]) -> int:\n    s = 0\n    for x in xs:\n        s += x\n    return s\n": True,
+    "@native\ndef f(xs: list[int]) -> int:\n    s = 0\n    for i in range(len(xs)):\n        s += xs[i]\n        xs[i] = s\n    return s\n": False,
+    "@native\ndef f(xs: list[str]) -> int:\n    s = 0\n    for x in xs:\n        s += len(x)\n    return s\n": False,
     "@native\ndef f(n: int) -> int:\n    xs = [0]\n    for i in range(n):\n        xs[0] += i\n    return xs[0]\n": True,
     "@native\ndef f(n: int) -> str:\n    s = 0\n    for i in range(n):\n        s += i\n    return 'a'\n": False,
     "@native\ndef f(n: int) -> int:\n    if n < 2:\n        return n\n    s = 0\n    for i in range(3):\n        s += i\n    return f(n - 1) + f(n - 2) + s\n": True,
@@ -217,6 +219,134 @@ with ThreadPoolExecutor(4) as ex:
 expect(f"own lists and objects: {[x for g in got for x, y in zip(g, want) if x != y][:3]}", got == [want] * 8)
 expect(f"without the GIL ({runs() - n})", runs() - n >= 24)
 expect(f"all of them are gone: {runtime().own_count()}", runtime().own_count() == 0)
+
+
+# what a call is given and only reads
+@native
+class Pair:
+    left: list[int]
+    right: list[int]
+    k: int
+
+    def __init__(self, n: int) -> None:
+        self.left = [0] * n
+        self.right = self.left
+        self.k = 0
+
+
+@native
+def put(p: Pair, v: int) -> None:
+    for i in range(len(p.left)):
+        p.left[i] = v
+    p.k = v
+
+
+@native
+def even(xs: list[int], rounds: int) -> int:
+    """How often two items next to each other are different"""
+    s = 0
+    for k in range(rounds):
+        for i in range(1, len(xs)):
+            s += xs[i] ^ xs[i - 1]
+        s += xs[0] ^ xs[len(xs) - 1]
+    return s
+
+
+@native
+def evens(m: list[list[int]], rounds: int) -> int:
+    s = 0
+    for k in range(rounds):
+        for r in m:
+            s += even(r, 1) + (r[0] ^ m[0][0])
+    return s
+
+
+@native
+def pairs(p: Pair, rounds: int) -> int:
+    s = 0 if p.left is p.right else 1000
+    for k in range(rounds):
+        s += even(p.left, 1) + even(p.right, 1) + (p.left[0] ^ p.k)
+    return s
+
+
+@native
+def floats(xs: buffer[float], rounds: int) -> float:
+    s = 0.0
+    for k in range(rounds):
+        for i in range(1, len(xs)):
+            s += abs(xs[i] - xs[i - 1])
+    return s
+
+
+@native
+def total(xs: buffer[u8], rounds: int) -> int:
+    s = 0
+    for k in range(rounds):
+        for x in xs:
+            s += x ^ k
+    return s
+
+
+@native
+def plane(xs: buffer[float, 2], rounds: int) -> float:
+    s = 0.0
+    for k in range(rounds):
+        for i in range(xs.shape[0]):
+            for j in range(xs.shape[1]):
+                s = s * 0.5 + xs[i, j]
+    return s
+
+
+N = 2000
+ones, zeros = [1] * N, [0] * N
+plain, pair, arr = [0] * N, Pair(N), array.array("d", zeros)
+rows = [pair.left, pair.right, pair.left]
+both = array.array("d", ones), array.array("d", zeros)
+stop, changed = False, [0]
+
+
+def change():                                        # each of these happens in one moment, as far as Python can see
+    k = 0
+    while not stop:
+        k += 1
+        plain[:] = ones if k & 1 else zeros
+        put(pair, k & 1)
+        arr[:] = both[k & 1]
+        changed[0] += 1
+        time.sleep(0.0002)
+
+
+t = threading.Thread(target=change)
+t.start()
+for name, f in {"list": lambda: even(plain, 2000), "native list": lambda: even(pair.left, 2000), "list of lists": lambda: evens(rows, 700), "object": lambda: pairs(pair, 1000), "buffer": lambda: floats(arr, 1000)}.items():
+    f()
+    n, c = runs(), changed[0]
+    got = [f() for _ in range(20)]
+    expect(f"{name}: seen in one moment: {got[:4]}", got == [0] * 20)
+    expect(f"{name}: without the GIL ({runs() - n})", runs() - n >= 15)
+    expect(f"{name}: changed meanwhile ({changed[0] - c})", changed[0] - c >= 10)
+stop = True
+t.join()
+
+data = bytes(range(256)) * 50
+t = threading.Thread(target=lambda: [time.sleep(0.001) for _ in range(400)])
+t.start()
+n = runs()
+expect("bytes", total(data, 200) == total(bytearray(data), 200) == total(memoryview(data), 200) == sum(x ^ k for k in range(200) for x in range(256)) * 50)
+try:
+    import numpy as np
+    a = np.arange(60000.0).reshape(200, 300)
+    for x in (a, a[::-2, 3::7], a.T, np.asfortranarray(a), a[:0]):
+        s = plane(np.ascontiguousarray(x), 9)
+        expect(f"an array with gaps, {x.strides}", plane(x, 9) == s == plane.__wrapped__(x, 9) if hasattr(plane, "__wrapped__") else plane(x, 9) == s)
+except ImportError:
+    pass
+around = [[1, 2]]
+around.append(around)
+expect(f"a list that holds itself: {outcome(evens, around, 1)}", outcome(evens, around, 1)[0] == "TypeError")
+expect("nothing in it", outcome(even, [], 3) == ("IndexError", "list index out of range") and evens([], 3) == 0)
+t.join()
+expect(f"all copies are gone: {runtime().own_count()}", runtime().own_count() == 0)
 
 
 # two threads that each run native code which calls Python, which calls native code: the limit of one stack is not that of the other

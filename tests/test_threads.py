@@ -16,7 +16,7 @@ def expect(what, good):
         print("FAILED:", what)
 
 
-SRC = '''from fastpy import native
+SRC = '''from fastpy import buffer, native
 total: int = 0
 @native
 class Acc:
@@ -62,6 +62,68 @@ def takes(xs: list[int]) -> int:
 def through(n: int) -> int:
     return takes([n] * 3)
 @native
+def changes(xs: list[int]) -> None:
+    xs.append(1)
+@native
+def row(m: list[list[int]]) -> int:
+    r = m[0]
+    r[0] = 1
+    return 0
+@native
+def kept(xs: list[int]) -> int:
+    a = [[0], [1]]
+    a[0] = xs
+    for b in a:
+        b[0] = 5
+    return 0
+@native
+def first(a: Acc) -> list[int]:
+    return a.seen
+@native
+def looks(a: Acc, k: int) -> int:
+    s = 0
+    for x in first(a):
+        s += x * k
+    return s + a.n
+@native
+def back(a: Acc) -> int:
+    first(a)[0] = 1
+    return 0
+@native
+def fill(a: list[int], k: int) -> None:
+    for i in range(len(a)):
+        a[i] = k
+@native
+def through_changes(xs: list[int]) -> int:
+    fill(xs, 3)
+    return 0
+@native
+def swapped(xs: list[int], n: int) -> int:
+    ys = [0] * 5
+    for i in range(n):
+        xs, ys = ys, xs
+        ys[0] = i
+    return 0
+@native
+def table(m: list[list[int]], k: int) -> int:
+    out = [0] * k
+    for r in m:
+        for i in range(k):
+            out[i] += r[i]
+    return out[0]
+@native
+def views(xs: buffer[float], n: int) -> float:
+    s = 0.0
+    for i in range(n):
+        s += xs[i]
+    return s
+@native
+def sets(xs: buffer[float]) -> None:
+    xs[0] = 1.0
+@native
+def words(d: dict[str, int]) -> int:
+    return len(d)
+@native
 def gives(n: int) -> list[int]:
     return [n]
 @native
@@ -87,7 +149,8 @@ def deep(n: int) -> int:
 def text(n: int) -> int:
     return len(str(n))
 '''
-WANT = {"numbers": None, "objects": None, "nested": None, "recursive": None, "through": None, "takes": "from outside", "gives": "gives back an object", "prints": "", "module": "variable of the module",
+WANT = {"numbers": None, "objects": None, "nested": None, "recursive": None, "through": None, "takes": None, "changes": "it changes 'xs'", "row": "it changes 'm'", "kept": "it changes 'xs'", "looks": None, "back": "it changes 'a'", "through_changes": "it changes 'xs'", "swapped": "it changes 'xs'", "views": None, "sets": "", "table": None,
+        "words": "a dict", "gives": "gives back an object", "prints": "", "module": "variable of the module",
         "loud": "__del__", "link": "", "deep": "(in 'prints')", "text": "a string"}
 p = claims.read(SRC, "x.py")
 good = []
@@ -105,7 +168,7 @@ class Lie(threads.Proof):
 if "--no-lean" not in sys.argv:
     claims.lean(good)
     expect(f"Lean: {[(a.where, a.lean) for a in good]}", all(a.lean == "accepted" for a in good))
-    for access, puts in (([(True, "fixed")], []), ([(False, "common")], []), ([(True, "common")], []), ([], [("common", "own")]), ([], [("fixed", "own")])):
+    for access, puts in (([(True, "fixed")], []), ([(False, "common")], []), ([(True, "given"), (False, "given")], []), ([(True, "common")], []), ([], [("common", "own")]), ([], [("fixed", "own")])):
         a = claims.Answer("thread_safe", "lie", proof=Lie(access, puts))
         claims.lean([a])
         expect(f"Lean refuses {access} {puts}: {a.lean}", a.lean != "accepted")
@@ -121,8 +184,8 @@ def asked(n: int) -> int:
 
 
 expect("@native(thread_safe=True)", asked(10) == 15)
-r = subprocess.run([sys.executable, "-c", "from fastpy import native\n@native(thread_safe=True)\ndef f(xs: list[int]) -> int:\n    return len(xs)\nprint(f([1]))\n"], capture_output=True, text=True)
-expect(f"refused: {r.stdout} {r.stderr[-200:]}", not r.stdout and "NotProved" in r.stderr and "from outside" in r.stderr)
+r = subprocess.run([sys.executable, "-c", "from fastpy import native\n@native(thread_safe=True)\ndef f(xs: list[int]) -> int:\n    xs[0] = 1\n    return len(xs)\nprint(f([1]))\n"], capture_output=True, text=True)
+expect(f"refused: {r.stdout} {r.stderr[-200:]}", not r.stdout and "NotProved" in r.stderr and "it changes 'xs'" in r.stderr)
 r = subprocess.run([sys.executable, "-m", "fastpy.core", "check", "--mode", "thread_safe", "--only", "asked", __file__], capture_output=True, text=True)
 expect(f"on the command line: {r.stdout}{r.stderr[-200:]}", "asked: thread_safe is proved" in r.stdout)
 print("test_threads:", "failed" if failed else "ok")

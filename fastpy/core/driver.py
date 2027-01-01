@@ -280,7 +280,9 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
     if chosen_fns and m.exact and frames.ON:
         frames.add(funcs, m.sums, framed, m.table, exact)
     if optimize and theorems.proved("threads"):
-        m.free, m.held_gil = free.free(funcs, [n for n in m.funcs if n not in gens], {n: c for n, c in m.classes.items() if n != MODULE}, file)
+        m.free, m.held_gil, reads = free.free(funcs, [n for n in m.funcs if n not in gens], {n: c for n, c in m.classes.items() if n != MODULE}, file)
+        for n in reads:
+            m.funcs[n].only_reads = True
         for n, why in m.held_gil.items():
             if any(g == "thread_safe" for g, _ in getattr(wanted.get(n), "fp_goals", ())):
                 m.error("not-proved", types.SimpleNamespace(lineno=why[0][0] or wanted[n].lineno, col_offset=0), f"'{n}' is thread safe, but would have to keep the GIL: {why[0][1]}")
@@ -440,6 +442,7 @@ def wrap(fn, sig):
     if not any(needs(t) for _, t in sig.params) and not needs(sig.ret):
         return fn
     kinds = [t if needs(t) else None for _, t in sig.params]
+    reads = getattr(sig, "only_reads", False)
 
     def call(*args):
         memo = {}
@@ -448,8 +451,9 @@ def wrap(fn, sig):
             r = fn(*given)
         finally:                                     # what the function changed must show, also after an error
             back = {id(n): p for n, p, _ in memo.values()}
-            for n, p, t in list(memo.values()):
-                fill(p, n, t, back)
+            if not reads:                            # (if nothing was changed, another thread may have done it meanwhile, and that must stay)
+                for n, p, t in list(memo.values()):
+                    fill(p, n, t, back)
         return to_python(r, sig.ret, back)
     call.__name__ = call.__qualname__ = sig.name
     call.native = fn

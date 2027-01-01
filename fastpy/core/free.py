@@ -1,13 +1,14 @@
 """Functions of numbers run without the GIL when Python has other threads, so that these go on meanwhile.
 
 What has to hold is `thread_safe` (theorems/threads.py, library/threads.lean): the call touches nothing that another thread could see or change, only numbers and the lists and
-objects that it has made itself.  What runs without the GIL is a copy (parallel.Quiet) that makes these in memory of its own (rt_own.c).  It sets no exception but just fails;
+objects that it has made itself; and what it is given, if it only reads that.  What runs without the GIL is a copy (parallel.Quiet) that makes these in memory of its own (rt_own.c), and of what is given
+it gets a copy, made before the GIL goes.  It sets no exception but just fails;
 then nothing has left the call, and the ordinary function runs with the GIL and raises what it should.
 
 Letting go of the GIL is only worth it if it takes long enough: another thread may keep it for 5 ms.  So rt_par.c remembers how long the function took the last time."""
 import zlib
 
-from .ir import BOOL, INT, NONE, Block, Const, Func, Instr
+from .ir import BOOL, INT, NONE, OBJ, Block, Const, Func, Instr, is_buf, is_ref
 from .parallel import Quiet
 
 SITES = 4096                                         # (rt_par.c)
@@ -33,14 +34,16 @@ def long(f):
 
 
 def free(funcs, names, classes, key=""):
-    """-> names of the functions that may run without the GIL, and {name: [(line, why not)]} of the others"""
+    """-> names of the functions that run without the GIL, {name: [(line, why not)]} of others, and the names of all that change nothing they are given"""
     from ..theorems import threads
-    done, new, why = [], {}, {}
+    done, new, why, reads = [], {}, {}, set()
     for n in names:
         e = funcs.get(n + "$entry")
         if funcs.get(n) is None or e is None or not funcs[n].blocks:
             continue
         p = threads.Proof(n, funcs, classes)
+        if not p.why:
+            reads.add(n)
         calls = [i for b in e.blocks for i in b.ins if i.op == "call" and i.mode == n]
         if p.why or any(l.f.maybe or l.f.quiet for l in p.looks.values()) or len(calls) != 1:
             why[n] = p.why or [(0, "its compiled form is not made for that")]
@@ -52,11 +55,13 @@ def free(funcs, names, classes, key=""):
                 q = Quiet(g + "$o", l.f.params, l.f.ret, l.f, l.cold, threads.TWINS)
                 q.blocks(l.f.blocks)
                 new[g + "$o"] = q.finish()
+        records = [next(i.args[0] for b in e.blocks for i in b.ins if i.dst is a) for a, (_, t) in zip(calls[0].args, funcs[n].params) if is_buf(t)]
         new[n + "$free"] = either(funcs[n], n, zlib.crc32(f"{key}:{n}".encode()) % SITES)
         calls[0].mode = n + "$free"
+        calls[0].args = [*calls[0].args, *records]
         done.append(n)
     funcs.update(new)
-    return done, why
+    return done, why, reads
 
 
 def recursive(looks):
@@ -66,9 +71,11 @@ def recursive(looks):
 
 
 def either(f, n, site):
-    w = Func(n + "$free", list(f.params), f.ret)
-    w.locals = dict(f.params)
-    ask, go, back, failed, plain, bad = (Block(x, cold=x in ("failed", "bad")) for x in ("ask", "go", "back", "failed", "plain", "bad"))
+    views = {x: f"$view_{x}" for x, t in f.params if is_buf(t)}            # the records behind the buffers, see buf_get
+    w = Func(n + "$free", [*f.params, *((v, OBJ) for v in views.values())], f.ret)
+    w.locals = dict(w.params)
+    given = [x for x, t in f.params if is_ref(t) or is_buf(t)]
+    ask, go, back, failed, plain, bad, undo = (Block(x, cold=x in ("failed", "bad", "undo")) for x in ("ask", "go", "back", "failed", "plain", "bad", "undo"))
     w.locals["$since"] = INT
     if f.ret != NONE:
         w.locals["$got"] = f.ret
@@ -80,10 +87,20 @@ def either(f, n, site):
 
     def load(b, x):
         return emit(b, "load", [], w.locals[x], x)
-    since = emit(ask, "rt", [Const(site, INT)], INT, "gil_drop")
+    since = emit(ask, "rt", [Const(site, INT)], INT, "gil_ask" if given else "gil_drop")
     emit(ask, "store", [since], NONE, "$since")
     ask.term = Instr("cbr", [emit(ask, "icmp", [since, Const(0, INT)], BOOL, "ne"), go, plain])
-    r = emit(go, "call", [load(go, x) for x, _ in f.params], f.ret, n + "$o", failed)
+    copies = {}
+    for x, t in f.params if given else ():           # all of it in one moment, as nobody else can have the GIL before gil_go
+        if x in views:
+            copies[x] = emit(go, "bufval", [emit(go, "rt", [load(go, views[x]), Const(site, INT)], OBJ, "o_view", undo)], t)
+        elif is_ref(t):
+            copies[x] = emit(go, "copy", [emit(go, "rt", [emit(go, "copy", [load(go, x)], OBJ), Const(site, INT)], OBJ, "o_take", undo)], t)
+    if given:
+        emit(go, "store", [emit(go, "rt", [], INT, "gil_go")], NONE, "$since")
+        emit(undo, "rt", [], NONE, "gil_undo")
+        undo.term = Instr("br", [plain])
+    r = emit(go, "call", [copies.get(x) or load(go, x) for x, _ in f.params], f.ret, n + "$o", failed)
     if r is not None:
         emit(go, "store", [r], NONE, "$got")
     go.term = Instr("br", [back])
@@ -95,5 +112,5 @@ def either(f, n, site):
     emit(plain, "rt", [Const(site, INT)], NONE, "gil_kept")
     plain.term = Instr("ret", [Const(None, NONE)] if r is None else [r])
     bad.term = Instr("reterr", [])
-    w.blocks = [ask, go, back, failed, plain, bad]
+    w.blocks = [ask, go, back, failed, plain, bad, *([undo] if given else [])]
     return w
