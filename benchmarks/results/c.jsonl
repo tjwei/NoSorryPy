@@ -1,0 +1,43 @@
+{"name":"fib","best":0.0014516,"median":0.00167649,"result":"832040"}
+{"name":"collatz","best":0.00525643,"median":0.0058892,"result":"52527"}
+{"name":"hash","best":0.00122031,"median":0.00141199,"result":"12973708638426526224"}
+{"name":"nqueens","best":1.523e-05,"median":1.57399e-05,"result":"352"}
+{"name":"fannkuch","best":0.00981706,"median":0.0102422,"result":"8629 30"}
+{"name":"nsieve","best":0.00297549,"median":0.00337303,"result":"148933"}
+{"name":"heapsort","best":0.00678572,"median":0.00708673,"result":"8246 1072443146 2147480685"}
+{"name":"kmer","best":0.00936993,"median":0.0103515,"result":"59510 59"}
+{"name":"mandelbrot","best":0.00166213,"median":0.00184864,"result":"976575"}
+{"name":"nbody","best":0.00159183,"median":0.00175124,"result":"-0.16905240492394005"}
+{"name":"spectral","best":0.00130521,"median":0.0014673,"result":"1.2742236013532107"}
+{"name":"matmul","best":0.00255691,"median":0.00275163,"result":"-132663349.99999811"}
+{"name":"binarytrees","best":0.00828331,"median":0.00902173,"result":"794079"}
+{"name":"float","best":0.00559278,"median":0.00601309,"result":"0.8944271901453098 1 0.44721359544569722"}
+{"name":"levenshtein","best":0.000669052,"median":0.000676071,"result":"817"}
+{"name":"floyd","best":0.000785032,"median":0.000875962,"result":"575959"}
+{"name":"lu","best":0.000268971,"median":0.000272191,"result":"5.6237418441619882"}
+{"name":"fft","best":0.000660361,"median":0.000669251,"result":"131069.00000000032"}
+{"name":"sor","best":0.000982692,"median":0.00108899,"result":"1.2856578746774128"}
+{"name":"sparse","best":0.000239921,"median":0.00024275,"result":"0.0010825624299316907"}
+{"name":"life","best":0.000515091,"median":0.000524271,"result":"1751"}
+{"name":"knapsack","best":0.000377321,"median":0.000381711,"result":"7224"}
+{"name":"lcs","best":0.00162805,"median":0.00166231,"result":"340"}
+{"name":"quicksort","best":0.00767287,"median":0.00858913,"result":"863 1073606764 2147480685"}
+{"name":"mergesort","best":0.0067646,"median":0.00759725,"result":"8.052734375 1047307.759765625 2097149.1064453125"}
+{"name":"bfs","best":0.000978831,"median":0.00109695,"result":"898152377"}
+{"name":"dijkstra","best":0.00358736,"median":0.0041228,"result":"6891267"}
+{"name":"unionfind","best":0.00144965,"median":0.00147865,"result":"10357"}
+{"name":"kmp","best":0.000572581,"median":0.000646172,"result":"90908"}
+{"name":"crc32","best":0.0016161,"median":0.00179512,"result":"4271095646"}
+{"name":"sudoku","best":0.00447817,"median":0.00454299,"result":"1229"}
+{"name":"gcd","best":0.0025784,"median":0.00285946,"result":"830974"}
+{"name":"lis","best":0.00515482,"median":0.00556404,"result":"753"}
+{"name":"conv","best":0.00028099,"median":0.00029713,"result":"283734.07296231174"}
+{"name":"triad","best":0.000348021,"median":0.00035159,"result":"10498"}
+{"name":"intdot","best":0.000383001,"median":0.000387831,"result":"211589248000"}
+{"name":"montecarlo","best":0.00120905,"median":0.00121776,"result":"3.1429999999999998"}
+{"name":"matchain","best":0.00022471,"median":0.00022827,"result":"450570"}
+{"name":"dictsum","best":0.013841,"median":0.0147764,"result":"52483094083"}
+{"name":"wordcount","best":0.00313893,"median":0.00346361,"result":"42502"}
+{"name":"bst","best":0.00299644,"median":0.00331895,"result":"30000 35"}
+{"name":"linkedlist","best":0.00204763,"median":0.00233153,"result":"35943840"}
+{"name":"raytrace","best":0.000375391,"median":0.000381011,"result":"385.86130726566319"}

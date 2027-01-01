@@ -1,0 +1,37 @@
+The interpreter can enter a frame with an exception that is on its way.
+
+Why:     when a debugger or profiler is switched on inside a function that a
+         compiled function has called, and that function raises, the interpreter
+         does the rest of the compiled function (rt_py.c, c_resume): from the
+         exception on, so that the tool sees it.  The interpreter has an entry
+         for this, throwflag, but it is the one of generator.throw() and tells
+         the tools about a PY_THROW that has not happened.  throwflag == 2 is
+         the same without that event, and the instruction that failed is the
+         one the frame is at, not the one before it as after a yield.
+Safe:    CPython itself passes only 0 and 1.
+Also:    Include/fastpy.h tells that this is our CPython, and which patches it
+         has: the C runtime of fastpy is compiled for it.
+Files:   Python/ceval.c, Include/fastpy.h
+Tests:   test_sys_settrace, test_monitoring; tests/test_watch.py of fastpy
+
+--- a/Python/ceval.c
++++ b/Python/ceval.c
+@@ -1225,7 +1225,12 @@
+         /* Because this avoids the RESUME, we need to update instrumentation */
+         _Py_Instrument(_PyFrame_GetCode(frame), tstate->interp);
+         next_instr = frame->instr_ptr;
+-        monitor_throw(tstate, frame, next_instr);
++        if (throwflag == 2) {   /* fastpy, patch 0002: the instruction itself failed */
++            next_instr++;
++        }
++        else {
++            monitor_throw(tstate, frame, next_instr);
++        }
+         stack_pointer = _PyFrame_GetStackPointer(frame);
+ #if Py_TAIL_CALL_INTERP
+ #   if Py_STATS
+--- /dev/null
++++ b/Include/fastpy.h
+@@ -0,0 +1,2 @@
++/* This CPython was built with the patches of fastpy (cpython/patches), up to this number. */
++#define FASTPY_PATCHES 2

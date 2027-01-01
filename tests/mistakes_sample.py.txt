@@ -1,0 +1,44 @@
+import math
+import os
+from collections import OrderedDict, Conter
+import jsn
+
+
+class Point:
+    def __init__(self, x: int, y: int) -> None:
+        self.x = x
+        self.y = y
+
+    def norm(self) -> float:
+        return math.sqr(self.x * self.x + self.z)
+
+
+def area(w: int, h: int) -> int:
+    return w * hh
+
+
+def use(p: Point) -> float:
+    return p.nrom() + p.w
+
+
+def main() -> None:
+    p = Point(1)
+    print(area(2, 3, 4))
+    print(lenn([1]))
+    if p.x > 3:
+        k = 1
+    print(k)
+    area(w=1, hight=2)
+    "abc".uper()
+    os.path.jion("a", "b")
+    xs = [1, 2]
+    xs.apend(3)
+    s = "a" + 1
+
+
+def loose(a, b):
+    return a + undefined_thing
+
+
+if __name__ == "__main__":
+    mian()

@@ -1,0 +1,93 @@
+Every program runs compiled.
+
+Why:     this is what makes it a Python of its own: a project that chooses it
+         needs no other change.  site switches the compiler on; modules are
+         compiled as they are imported; the program itself, which is not
+         imported, is handed to sys._fastpy_main just before it runs (a script
+         in pythonrun.c, `python -m` in runpy).
+         Other interpreters of the process (sub-interpreters) interpret.
+Safe:    without the package fastpy, with -S, -X fastpy=0 or FASTPY=0 it is
+         the ordinary interpreter.
+Files:   Lib/site.py, Lib/runpy.py, Python/pythonrun.c
+Tests:   the whole test suite of CPython, run by this Python
+
+--- a/Include/fastpy.h
++++ b/Include/fastpy.h
+@@ -1,2 +1,2 @@
+ /* This CPython was built with the patches of fastpy (cpython/patches), up to this number. */
+-#define FASTPY_PATCHES 3
++#define FASTPY_PATCHES 4
+--- a/Python/pythonrun.c
++++ b/Python/pythonrun.c
+@@ -1363,6 +1363,25 @@
+         }
+     }
+ 
++    /* fastpy, patch 0004: the functions of the program are compiled before it
++       starts, as those of a module are when it is imported. */
++    if (globals == locals && PyUnicode_GET_LENGTH(co->co_filename) &&
++        PyUnicode_READ_CHAR(co->co_filename, 0) != '<')
++    {
++        PyObject *hook;
++        if (_PySys_GetOptionalAttrString("_fastpy_main", &hook) < 0) {
++            return NULL;
++        }
++        if (hook != NULL) {
++            PyObject *res = PyObject_CallFunctionObjArgs(hook, co, globals, NULL);
++            Py_DECREF(hook);
++            if (res == NULL) {
++                return NULL;
++            }
++            Py_DECREF(res);
++        }
++    }
++
+     return PyEval_EvalCode((PyObject*)co, globals, locals);
+ }
+ 
+--- a/Lib/runpy.py
++++ b/Lib/runpy.py
+@@ -85,6 +85,8 @@
+                        __loader__ = loader,
+                        __package__ = pkg_name,
+                        __spec__ = mod_spec)
++    if hook := getattr(sys, "_fastpy_main", None):      # fastpy, patch 0004
++        hook(code, run_globals)
+     exec(code, run_globals)
+     return run_globals
+ 
+--- a/Lib/site.py
++++ b/Lib/site.py
+@@ -687,6 +687,24 @@
+                 (err.__class__.__name__, err))
+ 
+ 
++def enablefastpy():
++    """Functions run compiled (fastpy, patch 0004), unless -X fastpy=0 or
++    the environment variable FASTPY=0 says otherwise.
++    """
++    on = None if sys.flags.ignore_environment else os.environ.get("FASTPY")
++    import _thread
++    if (sys._xoptions.get("fastpy", on) == "0"
++            or not _thread._is_main_interpreter()):
++        return
++    try:
++        from fastpy.core import hook
++        hook.activate()
++    except Exception as exc:
++        if sys.flags.verbose or os.environ.get("FASTPY_REPORT"):
++            print(f"fastpy is not used: {type(exc).__name__}: {exc}",
++                  file=sys.stderr)
++
++
+ def main():
+     """Add standard site-specific directories to the module search path.
+ 
+@@ -712,6 +730,7 @@
+     sethelper()
+     if not sys.flags.isolated:
+         enablerlcompleter()
++    enablefastpy()
+     execsitecustomize()
+     if ENABLE_USER_SITE:
+         execusercustomize()

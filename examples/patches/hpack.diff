@@ -1,0 +1,90 @@
+--- a/hpack/huffman_table.py
++++ b/hpack/huffman_table.py
+@@ -69,12 +69,29 @@
+ """
+ from __future__ import annotations
+ 
++from fastpy import native
++
+ from .exceptions import HPACKDecodingError
+ 
+ 
+ # This defines the state machine "class" at the top of the file. The reason we
+ # do this is to keep the terrifing monster state table at the *bottom* of the
+ # file so you don't have to actually *look* at the damn thing.
++@native
++def _decode(data: bytes, table: list[int]) -> tuple[list[int], int]:
++    state = flags = 0
++    out: list[int] = []
++    for byte in data:
++        for nibble in (byte >> 4, byte & 15):
++            entry = table[state * 16 + nibble]
++            state, flags = entry >> 16, entry >> 8 & 0xFF
++            if flags & 4:
++                return out, 1
++            if flags & 2:
++                out.append(entry & 0xFF)
++    return out, 0 if flags & 1 else 2
++
++
+ def decode_huffman(huffman_string: bytes | bytearray | memoryview | None) -> bytes:
+     """
+     Given a bytestring of Huffman-encoded data for HPACK, returns a bytestring
+@@ -83,45 +100,14 @@
+     if not huffman_string:
+         return b""
+ 
+-    state = 0
+-    flags = 0
+-    decoded_bytes = bytearray()
+-
+-    # Perversely, bytearrays are a lot more convenient across Python 2 and
+-    # Python 3 because they behave *the same way* on both platforms. Given that
+-    # we really do want numerical bytes when we iterate here, let's use a
+-    # bytearray.
+-    huffman_string = bytearray(huffman_string)
+-
+-    # This loop is unrolled somewhat. Because we use a nibble, not a byte, we
+-    # need to handle each nibble twice. We unroll that: it makes the loop body
+-    # a bit longer, but that's ok.
+-    for input_byte in huffman_string:
+-        index = (state * 16) + (input_byte >> 4)
+-        state, flags, output_byte = HUFFMAN_TABLE[index]
+-
+-        if flags & HUFFMAN_FAIL:
+-            msg = "Invalid Huffman string"
+-            raise HPACKDecodingError(msg)
+-
+-        if flags & HUFFMAN_EMIT_SYMBOL:
+-            decoded_bytes.append(output_byte)
+-
+-        index = (state * 16) + (input_byte & 0x0F)
+-        state, flags, output_byte = HUFFMAN_TABLE[index]
+-
+-        if flags & HUFFMAN_FAIL:
+-            msg = "Invalid Huffman string"
+-            raise HPACKDecodingError(msg)
+-
+-        if flags & HUFFMAN_EMIT_SYMBOL:
+-            decoded_bytes.append(output_byte)
+-
+-    if not (flags & HUFFMAN_COMPLETE):
++    decoded, status = _decode(bytes(huffman_string), _STATES)
++    if status == 1:
++        msg = "Invalid Huffman string"
++        raise HPACKDecodingError(msg)
++    if status == 2:
+         msg = "Incomplete Huffman string"
+         raise HPACKDecodingError(msg)
+-
+-    return bytes(decoded_bytes)
++    return bytes(decoded)
+ 
+ 
+ # Some decoder flags to control state transitions.
+@@ -4739,3 +4725,5 @@
+     (0, HUFFMAN_FAIL, 0),
+     (0, HUFFMAN_FAIL, 0),
+ ]
++
++_STATES = [state << 16 | flags << 8 | byte for state, flags, byte in HUFFMAN_TABLE]

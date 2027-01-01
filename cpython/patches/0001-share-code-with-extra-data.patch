@@ -1,0 +1,29 @@
+Code objects with extra data can be given to another interpreter.
+
+Why:     fastpy keeps the address of the machine code of a function in co_extra
+         (PyUnstable_Code_SetExtra).  CPython 3.14 refuses to share such a code
+         object: interpreters.call, InterpreterPoolExecutor.submit and others
+         raise NotShareableError for every compiled function.
+Safe:    what is shared is the marshalled code, which has never contained the
+         extra data; the other interpreter gets a code object without any.
+Files:   Objects/codeobject.c
+Tests:   test_crossinterp, test_code, test_interpreters.test_api,
+         test_concurrent_futures.test_interpreter_pool (57 tests with fastpy)
+
+--- a/Objects/codeobject.c
++++ b/Objects/codeobject.c
+@@ -2091,11 +2091,9 @@
+ _PyCode_CheckNoInternalState(PyCodeObject *co, const char **p_errmsg)
+ {
+     const char *errmsg = NULL;
+-    // We don't worry about co_executors, co_instrumentation,
+-    // or co_monitoring.  They are essentially ephemeral.
+-    if (co->co_extra != NULL) {
+-        errmsg = "only basic code objects are supported";
+-    }
++    // We don't worry about co_executors, co_instrumentation,
++    // co_monitoring or co_extra.  They stay behind: what is shared is
++    // the marshalled code (fastpy, patch 0001).
+ 
+     if (errmsg != NULL) {
+         if (p_errmsg != NULL) {

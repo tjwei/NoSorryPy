@@ -1,0 +1,147 @@
+--- a/pypdf/_codecs/_predictors.py
++++ b/pypdf/_codecs/_predictors.py
+@@ -7,6 +7,7 @@
+ 
+ import math
+ 
++from fastpy import native
+ from pypdf._configuration import get_configuration
+ from pypdf._utils import logger_warning
+ from pypdf.constants import LzwFilterParameters
+@@ -19,6 +20,45 @@
+ )
+ 
+ 
++@native
++def _tiff(data: list[int], row_length: int, bpp: int) -> list[int]:
++    for i in range(len(data)):
++        if i % row_length >= bpp:
++            data[i] = (data[i] + data[i - bpp]) % 256
++    return data
++
++
++@native
++def _png(data: bytes, row_length: int, bpp: int) -> tuple[list[int], int]:
++    width = row_length - 1
++    out = [0] * (len(data) // row_length * width)
++    for row in range(len(data) // row_length):
++        start, at = row * row_length + 1, row * width
++        kind = data[start - 1]
++        if kind == 0 or kind == 2 and row == 0:
++            for i in range(width):
++                out[at + i] = data[start + i]
++        elif kind == 2:
++            for i in range(width):
++                out[at + i] = (data[start + i] + out[at + i - width]) & 255
++        elif kind > 4:
++            return out, kind
++        else:
++            for i in range(width):
++                left = out[at + i - bpp] if i >= bpp else 0
++                up = out[at + i - width] if row else 0
++                up_left = out[at + i - width - bpp] if row and i >= bpp else 0
++                if kind == 1:
++                    add = left
++                elif kind == 3:
++                    add = (left + up) // 2
++                else:
++                    a, b, c = abs(up - up_left), abs(left - up_left), abs(left + up - 2 * up_left)
++                    add = left if a <= b and a <= c else up if b <= c else up_left
++                out[at + i] = (data[start + i] + add) & 255
++    return out, -1
++
++
+ class Predictor:
+     """
+     Reverse the predictor function declared in the decoding parameters of a stream.
+@@ -75,11 +115,7 @@
+         if predictor == 2:
+             row_length -= 1  # remove the predictor byte
+             bpp = row_length // columns
+-            data_mut = bytearray(data)
+-            for i in range(len(data_mut)):
+-                if i % row_length >= bpp:
+-                    data_mut[i] = (data_mut[i] + data_mut[i - bpp]) % 256
+-            return bytes(data_mut)
++            return bytes(_tiff(list(data), row_length, bpp))
+         # PNG prediction:
+         if 10 <= predictor <= 15:
+             return self._decode_png_prediction(data, columns, row_length)
+@@ -121,74 +157,8 @@
+             logger_warning("Image data is not rectangular. Adding padding.", source=__name__)
+             data += b"\x00" * (row_length - remainder)
+             assert len(data) % row_length == 0
+-        output = bytearray()
+-        previous_row_data = bytearray(row_length)
+         bpp = (row_length - 1) // columns  # recomputed locally to not change params
+-        # Masks to add all bytes of two rows at once, without carrying over into the next byte.
+-        low_mask = int.from_bytes(b"\x7f" * row_length, "big")
+-        high_mask = int.from_bytes(b"\x80" * row_length, "big")
+-        for row in range(0, len(data), row_length):
+-            row_data = bytearray(data[row : row + row_length])
+-            filter_byte = row_data[0]
+-
+-            if filter_byte == 0:
+-                # PNG None Predictor
+-                pass
+-            elif filter_byte == 1:
+-                # PNG Sub Predictor
+-                for i in range(bpp + 1, row_length):
+-                    row_data[i] = (row_data[i] + row_data[i - bpp]) % 256
+-            elif filter_byte == 2:
+-                # PNG Up Predictor
+-                current = int.from_bytes(row_data, "big")
+-                previous = int.from_bytes(previous_row_data, "big")
+-                # The low 7 bits of each byte are added without carrying into the next byte,
+-                # the high bit of each byte is added with XOR, dropping its carry.
+-                low_sum = (current & low_mask) + (previous & low_mask)
+-                high_bits = (current ^ previous) & high_mask
+-                row_data = bytearray((low_sum ^ high_bits).to_bytes(row_length, "big"))
+-            elif filter_byte == 3:
+-                # PNG Average Predictor
+-                for i in range(1, bpp + 1):
+-                    floor = previous_row_data[i] // 2
+-                    row_data[i] = (row_data[i] + floor) % 256
+-                for i in range(bpp + 1, row_length):
+-                    left = row_data[i - bpp]
+-                    floor = (left + previous_row_data[i]) // 2
+-                    row_data[i] = (row_data[i] + floor) % 256
+-            elif filter_byte == 4:
+-                # PNG Paeth Predictor
+-                for i in range(1, bpp + 1):
+-                    row_data[i] = (row_data[i] + previous_row_data[i]) % 256
+-                for i in range(bpp + 1, row_length):
+-                    left = row_data[i - bpp]
+-                    up = previous_row_data[i]
+-                    up_left = previous_row_data[i - bpp]
+-
+-                    # The distances of p = left + up - up_left to left, up and up_left.
+-                    # Avoid calling abs() in this innermost loop.
+-                    dist_left = up - up_left
+-                    dist_up = left - up_left
+-                    dist_up_left = dist_left + dist_up
+-                    if dist_left < 0:
+-                        dist_left = -dist_left
+-                    if dist_up < 0:
+-                        dist_up = -dist_up
+-                    if dist_up_left < 0:
+-                        dist_up_left = -dist_up_left
+-
+-                    if dist_left <= dist_up and dist_left <= dist_up_left:
+-                        paeth = left
+-                    elif dist_up <= dist_up_left:
+-                        paeth = up
+-                    else:
+-                        paeth = up_left
+-
+-                    row_data[i] = (row_data[i] + paeth) % 256
+-            else:
+-                raise PdfReadError(
+-                    f"Unsupported PNG filter {filter_byte!r}"
+-                )  # pragma: no cover
+-            previous_row_data = row_data
+-            output += row_data[1:]
++        output, bad = _png(data, row_length, bpp)
++        if bad >= 0:
++            raise PdfReadError(f"Unsupported PNG filter {bad!r}")  # pragma: no cover
+         return bytes(output)

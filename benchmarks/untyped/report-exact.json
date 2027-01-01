@@ -1,0 +1,1207 @@
+{
+ "bfs": {
+  "facts": {
+   "bfs(n)": "int",
+   "bfs ->": "int",
+   "bfs: wall": "list[bool]",
+   "bfs: dist": "list[int]",
+   "bfs: queue": "list[int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "bfs",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.24294899392407387,
+  "traps": {
+   "bfs": 12
+  }
+ },
+ "binarytrees": {
+  "facts": {
+   "Node.__init__(left)": "Node | None",
+   "Node.__init__(right)": "Node | None",
+   "Node.__init__ ->": "None",
+   "Node.left": "Node | None",
+   "Node.right": "Node | None",
+   "make(d)": "int",
+   "make ->": "Node",
+   "check(t)": "Node | None",
+   "check ->": "int",
+   "bench(maxd)": "int",
+   "bench ->": "int"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "Node.__init__",
+   "bench",
+   "check",
+   "make",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 5,
+  "seconds": 0.04571564099751413,
+  "traps": {
+   "make": 2,
+   "check": 2,
+   "bench": 5
+  }
+ },
+ "bst": {
+  "facts": {
+   "Node.__init__(key)": "int",
+   "Node.__init__(left)": "None",
+   "Node.__init__(right)": "None",
+   "Node.__init__ ->": "None",
+   "Node.key": "int",
+   "Node.left": "Node | None",
+   "Node.right": "Node | None",
+   "insert(root)": "Node",
+   "insert(key)": "int",
+   "insert ->": "bool",
+   "insert: t": "Node | None",
+   "height(t)": "Node | None",
+   "height ->": "int",
+   "bst(n)": "int",
+   "bst ->": "tuple[int, int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "Node.__init__",
+   "bst",
+   "height",
+   "insert",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 4,
+  "seconds": 0.02675490197725594,
+  "traps": {
+   "height": 1
+  }
+ },
+ "collatz": {
+  "facts": {
+   "collatz(limit)": "int",
+   "collatz ->": "int"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "collatz",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.035726211965084076,
+  "traps": {
+   "collatz": 2
+  }
+ },
+ "conv": {
+  "facts": {
+   "conv(n)": "int",
+   "conv(m)": "int",
+   "conv ->": "float",
+   "conv: x": "list[float]",
+   "conv: h": "list[float]",
+   "conv: y": "list[float]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "conv",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.31728364899754524,
+  "traps": {
+   "conv": 4
+  }
+ },
+ "crc32": {
+  "facts": {
+   "DATA": "bytes",
+   "make_table ->": "list[int]",
+   "make_table: t": "list[int]",
+   "crc32(data)": "bytes",
+   "crc32(table)": "list[int]",
+   "crc32 ->": "int"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "crc32",
+   "make_table",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.024727093055844307,
+  "traps": {}
+ },
+ "dictsum": {
+  "facts": {
+   "dictsum(n)": "int",
+   "dictsum ->": "int",
+   "dictsum: seen": "dict[int, int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "dictsum",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.09495124104432762,
+  "traps": {
+   "dictsum": 5
+  }
+ },
+ "dijkstra": {
+  "facts": {
+   "push(hk)": "list[int]",
+   "push(hv)": "list[int]",
+   "push(k)": "int",
+   "push(v)": "int",
+   "push ->": "None",
+   "pop(hk)": "list[int]",
+   "pop(hv)": "list[int]",
+   "pop ->": "int",
+   "dijkstra(n)": "int",
+   "dijkstra(deg)": "int",
+   "dijkstra ->": "int",
+   "dijkstra: dist": "list[int]",
+   "dijkstra: hk": "list[int]",
+   "dijkstra: hv": "list[int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "dijkstra",
+   "pop",
+   "push",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 4,
+  "seconds": 0.13124488096218556,
+  "traps": {
+   "pop": 2,
+   "dijkstra": 8
+  }
+ },
+ "fannkuch": {
+  "facts": {
+   "fannkuch(n)": "int",
+   "fannkuch ->": "tuple[int, int]",
+   "fannkuch: p": "list[int]",
+   "fannkuch: q": "list[int]",
+   "fannkuch: s": "list[int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "fannkuch",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.3405430701095611,
+  "traps": {
+   "fannkuch": 3
+  }
+ },
+ "fft": {
+  "facts": {
+   "fft(re)": "list[float]",
+   "fft(im)": "list[float]",
+   "fft(inverse)": "bool",
+   "fft ->": "None",
+   "bench(n)": "int",
+   "bench ->": "float",
+   "bench: re": "list[float]",
+   "bench: im": "list[float]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "bench",
+   "fft",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 4,
+  "seconds": 0.2723055729875341,
+  "traps": {
+   "bench": 1
+  }
+ },
+ "fib": {
+  "facts": {
+   "fib(n)": "int",
+   "fib ->": "int"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "fib",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.007268104003742337,
+  "traps": {
+   "fib": 1
+  }
+ },
+ "float": {
+  "facts": {
+   "Point.__init__(i)": "int",
+   "Point.__init__ ->": "None",
+   "Point.normalize ->": "None",
+   "Point.maximize(other)": "Point",
+   "Point.maximize ->": "Point",
+   "Point.x": "float",
+   "Point.y": "float",
+   "Point.z": "float",
+   "bench(n)": "int",
+   "bench ->": "tuple[float, float, float]",
+   "bench: pts": "list[Point]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "Point.__init__",
+   "Point.maximize",
+   "Point.normalize",
+   "bench",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 4,
+  "seconds": 0.03615995298605412,
+  "traps": {}
+ },
+ "floyd": {
+  "facts": {
+   "floyd(n)": "int",
+   "floyd ->": "int",
+   "floyd: d": "list[list[int]]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "floyd",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.16076539701316506,
+  "traps": {
+   "floyd": 4
+  }
+ },
+ "gcd": {
+  "facts": {
+   "gcd(a)": "int",
+   "gcd(b)": "int",
+   "gcd ->": "int",
+   "total(n)": "int",
+   "total ->": "int"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "gcd",
+   "run",
+   "total"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 4,
+  "seconds": 0.023625395027920604,
+  "traps": {
+   "gcd": 1,
+   "total": 1
+  }
+ },
+ "hash": {
+  "facts": {
+   "mix(n)": "int",
+   "mix ->": null
+  },
+  "notes": {},
+  "why": {
+   "mix": "'MASK' is not defined, or is not a constant",
+   "run": "'mix' is not a function that can be called here"
+  },
+  "compiled": [],
+  "unknown": [],
+  "big": [
+   [
+    "<module>",
+    2
+   ],
+   [
+    "mix",
+    5
+   ]
+  ],
+  "rounds": 3,
+  "seconds": 0.0027478140546008945,
+  "traps": {}
+ },
+ "heapsort": {
+  "facts": {
+   "heapsort(a)": "list[int]",
+   "heapsort ->": "None",
+   "bench(n)": "int",
+   "bench ->": "tuple[int, int, int]",
+   "bench: a": "list[int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "bench",
+   "heapsort",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 4,
+  "seconds": 0.030305120046250522,
+  "traps": {
+   "bench": 1
+  }
+ },
+ "intdot": {
+  "facts": {
+   "intdot(n)": "int",
+   "intdot(reps)": "int",
+   "intdot ->": "int",
+   "intdot: a": "list[int]",
+   "intdot: b": "list[int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "intdot",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.08806914801243693,
+  "traps": {
+   "intdot": 4
+  }
+ },
+ "kmer": {
+  "facts": {
+   "count(n)": "int",
+   "count(k)": "int",
+   "count ->": "tuple[int, int]",
+   "count: d": "dict[int, int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "count",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.09869349398650229,
+  "traps": {
+   "count": 5
+  }
+ },
+ "kmp": {
+  "facts": {
+   "TEXT": "bytes",
+   "kmp(text)": "bytes",
+   "kmp(pat)": "bytes",
+   "kmp ->": "int",
+   "kmp: fail": "list[int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "kmp",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.060786537011153996,
+  "traps": {}
+ },
+ "knapsack": {
+  "facts": {
+   "knapsack(n)": "int",
+   "knapsack(cap)": "int",
+   "knapsack ->": "int",
+   "knapsack: best": "list[int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "knapsack",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.03319192200433463,
+  "traps": {
+   "knapsack": 5
+  }
+ },
+ "lcs": {
+  "facts": {
+   "A": "list[int]",
+   "B": "list[int]",
+   "lcs(a)": "list[int]",
+   "lcs(b)": "list[int]",
+   "lcs ->": "int",
+   "lcs: dp": "list[list[int]]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "lcs",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.05280299810692668,
+  "traps": {
+   "lcs": 2
+  }
+ },
+ "levenshtein": {
+  "facts": {
+   "A": "str",
+   "B": "str",
+   "lev(a)": "str",
+   "lev(b)": "str",
+   "lev ->": "int",
+   "lev: prev": "list[int]",
+   "lev: cur": "list[int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "lev",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 4,
+  "seconds": 0.02729102096054703,
+  "traps": {
+   "lev": 6
+  }
+ },
+ "life": {
+  "facts": {
+   "life(n)": "int",
+   "life(gens)": "int",
+   "life ->": "int",
+   "life: g": "list[list[int]]",
+   "life: h": "list[list[int]]",
+   "life: line": "list[int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "life",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 4,
+  "seconds": 0.2974281460046768,
+  "traps": {
+   "life": 19
+  }
+ },
+ "linkedlist": {
+  "facts": {
+   "Cell.__init__(value)": "int",
+   "Cell.__init__(next)": "Cell | None",
+   "Cell.__init__ ->": "None",
+   "Cell.value": "int",
+   "Cell.next": "Cell | None",
+   "build(n)": "int",
+   "build ->": "Cell | None",
+   "build: head": "Cell | None",
+   "reverse(c)": "Cell | None",
+   "reverse ->": "Cell | None",
+   "reverse: prev": "Cell | None",
+   "reverse: nxt": "Cell | None",
+   "total(c)": "Cell | None",
+   "total ->": "int",
+   "bench(n)": "int",
+   "bench(reps)": "int",
+   "bench ->": "int",
+   "bench: c": "Cell | None"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "Cell.__init__",
+   "bench",
+   "build",
+   "reverse",
+   "run",
+   "total"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 6,
+  "seconds": 0.03606752399355173,
+  "traps": {
+   "total": 1,
+   "bench": 1
+  }
+ },
+ "lis": {
+  "facts": {
+   "lis(n)": "int",
+   "lis ->": "int",
+   "lis: tails": "list[int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "lis",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.029891078011132777,
+  "traps": {}
+ },
+ "lu": {
+  "facts": {
+   "lu(n)": "int",
+   "lu ->": "float",
+   "lu: a": "list[list[float]]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "lu",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.21186465804930776,
+  "traps": {
+   "lu": 3
+  }
+ },
+ "mandelbrot": {
+  "facts": {
+   "mandel(n)": "int",
+   "mandel ->": "int"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "mandel",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.07225678593385965,
+  "traps": {
+   "mandel": 1
+  }
+ },
+ "matchain": {
+  "facts": {
+   "matchain(n)": "int",
+   "matchain ->": "int",
+   "matchain: p": "list[int]",
+   "matchain: m": "list[list[int]]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "matchain",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.1262272800086066,
+  "traps": {
+   "matchain": 12
+  }
+ },
+ "matmul": {
+  "facts": {
+   "matmul(n)": "int",
+   "matmul ->": "float",
+   "matmul: a": "list[list[float]]",
+   "matmul: b": "list[list[float]]",
+   "matmul: col": "list[float]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "matmul",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.24429094407241791,
+  "traps": {
+   "matmul": 1
+  }
+ },
+ "mergesort": {
+  "facts": {
+   "mergesort(a)": "list[float]",
+   "mergesort(tmp)": "list[float]",
+   "mergesort(lo)": "int",
+   "mergesort(hi)": "int",
+   "mergesort ->": "None",
+   "bench(n)": "int",
+   "bench ->": "tuple[float, float, float]",
+   "bench: a": "list[float]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "bench",
+   "mergesort",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 4,
+  "seconds": 0.06648305209819227,
+  "traps": {}
+ },
+ "montecarlo": {
+  "facts": {
+   "pi(n)": "int",
+   "pi ->": "float"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "pi",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.008556177956052125,
+  "traps": {}
+ },
+ "nbody": {
+  "facts": {
+   "SM": "float",
+   "Body.__init__(x)": "float",
+   "Body.__init__(y)": "float",
+   "Body.__init__(z)": "float",
+   "Body.__init__(vx)": "float",
+   "Body.__init__(vy)": "float",
+   "Body.__init__(vz)": "float",
+   "Body.__init__(mass)": "float",
+   "Body.__init__ ->": "None",
+   "Body.x": "float",
+   "Body.y": "float",
+   "Body.z": "float",
+   "Body.vx": "float",
+   "Body.vy": "float",
+   "Body.vz": "float",
+   "Body.mass": "float",
+   "advance(bodies)": "list[Body]",
+   "advance(dt)": "float",
+   "advance(steps)": "int",
+   "advance ->": "None",
+   "energy(bodies)": "list[Body]",
+   "energy ->": "float",
+   "system ->": "list[Body]",
+   "system: b": "list[Body]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "Body.__init__",
+   "advance",
+   "energy",
+   "run",
+   "system"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.07702544995117933,
+  "traps": {}
+ },
+ "nqueens": {
+  "facts": {
+   "solve(full)": "int",
+   "solve(cols)": "int",
+   "solve(d1)": "int",
+   "solve(d2)": "int",
+   "solve ->": "int"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "run",
+   "solve"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.011684805038385093,
+  "traps": {
+   "solve": 2
+  }
+ },
+ "nsieve": {
+  "facts": {
+   "nsieve(m)": "int",
+   "nsieve ->": "int",
+   "nsieve: flags": "list[bool]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "nsieve",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.01763905503321439,
+  "traps": {}
+ },
+ "pidigits": {
+  "facts": {
+   "pidigits(n)": "int",
+   "pidigits ->": "tuple[int, int]",
+   "pidigits: out": "list[int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "pidigits",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.0881169670028612,
+  "traps": {
+   "pidigits": 14
+  }
+ },
+ "quicksort": {
+  "facts": {
+   "quicksort(a)": "list[int]",
+   "quicksort(lo)": "int",
+   "quicksort(hi)": "int",
+   "quicksort ->": "None",
+   "bench(n)": "int",
+   "bench ->": "tuple[int, int, int]",
+   "bench: a": "list[int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "bench",
+   "quicksort",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 4,
+  "seconds": 0.04319863102864474,
+  "traps": {
+   "bench": 1
+  }
+ },
+ "raytrace": {
+  "facts": {
+   "Sphere.__init__(x)": "float",
+   "Sphere.__init__(y)": "float",
+   "Sphere.__init__(z)": "float",
+   "Sphere.__init__(r)": "float",
+   "Sphere.__init__(shade)": "float",
+   "Sphere.__init__ ->": "None",
+   "Sphere.x": "float",
+   "Sphere.y": "float",
+   "Sphere.z": "float",
+   "Sphere.r": "float",
+   "Sphere.shade": "float",
+   "hit(s)": "Sphere",
+   "hit(ox)": "float",
+   "hit(oy)": "float",
+   "hit(oz)": "float",
+   "hit(dx)": "float",
+   "hit(dy)": "float",
+   "hit(dz)": "float",
+   "hit ->": "float",
+   "render(n)": "int",
+   "render ->": "float",
+   "render: scene": "list[Sphere]",
+   "render: obj": "Sphere | None"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "Sphere.__init__",
+   "hit",
+   "render",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 4,
+  "seconds": 0.06904962006956339,
+  "traps": {}
+ },
+ "richards": {
+  "facts": {
+   "Packet.__init__(link)": "Packet | None",
+   "Packet.__init__(ident)": "int",
+   "Packet.__init__(kind)": "int",
+   "Packet.__init__ ->": "None",
+   "Packet.link": "Packet | None",
+   "Packet.ident": "int",
+   "Packet.kind": "int",
+   "Packet.datum": "int",
+   "Packet.data": "list[int]",
+   "append_to(pkt)": "Packet | None",
+   "append_to(lst)": "Packet | None",
+   "append_to ->": "Packet | None",
+   "append_to: p": "Packet | None",
+   "Task.__init__(ident)": "int",
+   "Task.__init__(pri)": "int",
+   "Task.__init__(inp)": "Packet | None",
+   "Task.__init__(waiting)": "bool",
+   "Task.__init__(s)": "Sched",
+   "Task.__init__ ->": "None",
+   "Task.fn(pkt)": "Packet | None",
+   "Task.fn ->": "None",
+   "Task.add_packet(p)": "Packet | None",
+   "Task.add_packet(old)": "Task",
+   "Task.add_packet ->": "Task",
+   "Task.run_task ->": "Task | None",
+   "Task.run_task: msg": "Packet | None",
+   "Task.wait_task ->": "Task",
+   "Task.hold ->": "Task | None",
+   "Task.release(i)": "int",
+   "Task.release ->": "Task | None",
+   "Task.release: t": "Task | None",
+   "Task.qpkt(pkt)": "Packet | None",
+   "Task.qpkt ->": "Task",
+   "Task.qpkt: t": "Task | None",
+   "Task.link": "Task | None",
+   "Task.ident": "int",
+   "Task.pri": "int",
+   "Task.inp": "Packet | None",
+   "Task.pending": "bool",
+   "Task.waiting": "bool",
+   "Task.holding": "bool",
+   "Task.s": "Sched",
+   "Sched.__init__ ->": "None",
+   "Sched.tasks": "Task | None",
+   "Sched.table": "list[Task | None]",
+   "Sched.holds": "int",
+   "Sched.qpkts": "int",
+   "Device.__init__(i)": "int",
+   "Device.__init__(p)": "int",
+   "Device.__init__(w)": "None",
+   "Device.__init__(waiting)": "bool",
+   "Device.__init__(s)": "Sched",
+   "Device.__init__ ->": "None",
+   "Device.fn(pkt)": "Packet | None",
+   "Device.fn ->": "Task | None",
+   "Device.pend": "Packet | None",
+   "Handler.__init__(i)": "int",
+   "Handler.__init__(p)": "int",
+   "Handler.__init__(w)": "Packet",
+   "Handler.__init__(waiting)": "bool",
+   "Handler.__init__(s)": "Sched",
+   "Handler.__init__ ->": "None",
+   "Handler.fn(pkt)": "Packet | None",
+   "Handler.fn ->": "Task",
+   "Handler.fn: work": "Packet | None",
+   "Handler.fn: dev": "Packet | None",
+   "Handler.work": "Packet | None",
+   "Handler.dev": "Packet | None",
+   "Idle.__init__(i)": "int",
+   "Idle.__init__(p)": "int",
+   "Idle.__init__(w)": "None",
+   "Idle.__init__(waiting)": "bool",
+   "Idle.__init__(s)": "Sched",
+   "Idle.__init__ ->": "None",
+   "Idle.fn(pkt)": "Packet | None",
+   "Idle.fn ->": "Task | None",
+   "Idle.control": "int",
+   "Idle.count": "int",
+   "Worker.__init__(i)": "int",
+   "Worker.__init__(p)": "int",
+   "Worker.__init__(w)": "Packet",
+   "Worker.__init__(waiting)": "bool",
+   "Worker.__init__(s)": "Sched",
+   "Worker.__init__ ->": "None",
+   "Worker.fn(pkt)": "Packet | None",
+   "Worker.fn ->": "Task",
+   "Worker.dest": "int",
+   "Worker.count": "int",
+   "schedule(s)": "Sched",
+   "schedule ->": "None",
+   "schedule: t": "Task | None",
+   "once ->": "tuple[int, int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "Device.__init__",
+   "Device.fn",
+   "Handler.__init__",
+   "Handler.fn",
+   "Idle.__init__",
+   "Idle.fn",
+   "Packet.__init__",
+   "Sched.__init__",
+   "Task.__init__",
+   "Task.add_packet",
+   "Task.fn",
+   "Task.hold",
+   "Task.qpkt",
+   "Task.release",
+   "Task.run_task",
+   "Task.wait_task",
+   "Worker.__init__",
+   "Worker.fn",
+   "append_to",
+   "once",
+   "run",
+   "schedule"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 7,
+  "seconds": 0.08164584694895893,
+  "traps": {}
+ },
+ "sor": {
+  "facts": {
+   "sor(n)": "int",
+   "sor(iters)": "int",
+   "sor ->": "float",
+   "sor: g": "list[list[float]]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "run",
+   "sor"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.16210169799160212,
+  "traps": {
+   "sor": 3
+  }
+ },
+ "sparse": {
+  "facts": {
+   "sparse(n)": "int",
+   "sparse(nz)": "int",
+   "sparse(iters)": "int",
+   "sparse ->": "float",
+   "sparse: val": "list[float]",
+   "sparse: col": "list[int]",
+   "sparse: row": "list[int]",
+   "sparse: x": "list[float]",
+   "sparse: y": "list[float]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "run",
+   "sparse"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 4,
+  "seconds": 0.5404904310125858,
+  "traps": {
+   "sparse": 6
+  }
+ },
+ "spectral": {
+  "facts": {
+   "a(i)": "int",
+   "a(j)": "int",
+   "a ->": "float",
+   "times(u)": "list[float]",
+   "times(v)": "list[float]",
+   "times(trans)": "bool",
+   "times ->": "None",
+   "spectral(n)": "int",
+   "spectral ->": "float",
+   "spectral: u": "list[float]",
+   "spectral: v": "list[float]",
+   "spectral: t": "list[float]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "a",
+   "run",
+   "spectral",
+   "times"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 5,
+  "seconds": 0.06463069911114872,
+  "traps": {
+   "a": 6
+  }
+ },
+ "sudoku": {
+  "facts": {
+   "solve(cells)": "list[int]",
+   "solve(rows)": "list[int]",
+   "solve(cols)": "list[int]",
+   "solve(boxes)": "list[int]",
+   "solve ->": "int",
+   "count(p)": "str",
+   "count ->": "int",
+   "count: cells": "list[int]",
+   "count: rows": "list[int]",
+   "count: cols": "list[int]",
+   "count: boxes": "list[int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "count",
+   "run",
+   "solve"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 4,
+  "seconds": 0.09104220801964402,
+  "traps": {
+   "solve": 1,
+   "count": 8
+  }
+ },
+ "triad": {
+  "facts": {
+   "triad(n)": "int",
+   "triad(reps)": "int",
+   "triad ->": "float",
+   "triad: a": "list[float]",
+   "triad: b": "list[float]",
+   "triad: c": "list[float]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "run",
+   "triad"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.18444486788939685,
+  "traps": {
+   "triad": 1
+  }
+ },
+ "unionfind": {
+  "facts": {
+   "find(p)": "list[int]",
+   "find(x)": "int",
+   "find ->": "int",
+   "components(n)": "int",
+   "components(m)": "int",
+   "components ->": "int",
+   "components: p": "list[int]",
+   "components: size": "list[int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "components",
+   "find",
+   "run"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 4,
+  "seconds": 0.0419983749743551,
+  "traps": {
+   "components": 7
+  }
+ },
+ "wordcount": {
+  "facts": {
+   "WORDS": "list[str]",
+   "wordcount(words)": "list[str]",
+   "wordcount(reps)": "int",
+   "wordcount ->": "int",
+   "wordcount: d": "dict[str, int]"
+  },
+  "notes": {},
+  "why": {},
+  "compiled": [
+   "run",
+   "wordcount"
+  ],
+  "unknown": [],
+  "big": [],
+  "rounds": 3,
+  "seconds": 0.0858829109929502,
+  "traps": {
+   "wordcount": 3
+  }
+ }
+}

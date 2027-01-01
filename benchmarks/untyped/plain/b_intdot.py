@@ -1,0 +1,13 @@
+def intdot(n, reps):
+    a = [i % 1000 for i in range(n)]
+    b = [i * 7 % 1000 for i in range(n)]
+    s = 0
+    for r in range(reps):
+        for i in range(n):
+            s += a[i] * b[i]
+        for i in range(n):
+            a[i] = a[i] ^ b[i] >> 3
+    return s
+
+def run():
+    return intdot(4000, 200)

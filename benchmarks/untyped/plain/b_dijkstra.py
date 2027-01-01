@@ -1,0 +1,61 @@
+def push(hk, hv, k, v):
+    hk.append(k)
+    hv.append(v)
+    i = len(hk) - 1
+    while i > 0:
+        p = i - 1 >> 1
+        if hk[p] <= k:
+            break
+        hk[i] = hk[p]
+        hv[i] = hv[p]
+        i = p
+    hk[i] = k
+    hv[i] = v
+
+def pop(hk, hv):
+    top = hk[0] * 1048576 + hv[0]
+    k = hk.pop()
+    v = hv.pop()
+    n = len(hk)
+    if n:
+        i = 0
+        while True:
+            c = 2 * i + 1
+            if c >= n:
+                break
+            if c + 1 < n and hk[c + 1] < hk[c]:
+                c += 1
+            if hk[c] >= k:
+                break
+            hk[i] = hk[c]
+            hv[i] = hv[c]
+            i = c
+        hk[i] = k
+        hv[i] = v
+    return top
+
+def dijkstra(n, deg):
+    dist = [1 << 40] * n
+    dist[0] = 0
+    hk = [0]
+    hv = [0]
+    while len(hk) > 0:
+        t = pop(hk, hv)
+        d = t >> 20
+        u = t & 1048575
+        if d > dist[u]:
+            continue
+        for e in range(deg):
+            v = (u * 31 + e * e * 1009 + 1) % n
+            nd = d + (u * 17 + e * 71) % 97 + 1
+            if nd < dist[v]:
+                dist[v] = nd
+                push(hk, hv, nd, v)
+    s = 0
+    for d in dist:
+        if d < 1 << 40:
+            s += d
+    return s
+
+def run():
+    return dijkstra(40000, 6)

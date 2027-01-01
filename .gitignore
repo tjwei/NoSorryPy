@@ -1,0 +1,5 @@
+.cache/
+.venv/
+.benchmarks/
+__pycache__/
+*.pyc

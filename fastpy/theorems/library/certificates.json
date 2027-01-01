@@ -1,0 +1,112 @@
+{
+ "all_of_list": {
+  "key": "d1c41caaff33f63df39b733983c629ec2c881668126606f2e6256e7f863217c8",
+  "gain": 3.57,
+  "by": "proof"
+ },
+ "any_of_list": {
+  "key": "8900f4f0379ec263e54ec2d7c9c6d50e363d6b9aa0cc53cacbb08cd751ea2eff",
+  "gain": 2.24,
+  "by": "proof"
+ },
+ "apart": {
+  "key": "516de1524ddf48920062fb9c295f053622a60d8281e1f7dc81d383a0cb248b4a",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
+ "bare": {
+  "key": "653759ed7c8a1e48268942ff6196ceca0e1ad9b8565ecbc81da0ff3af39a33f4",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
+ "borrow": {
+  "key": "1a34248993993b60b27818d99946a556b3c23fbd3e6db87252dfc0d74275be52",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
+ "count": {
+  "key": "dc68507af0eaaa3c1a1152f084c30cb4c8a0ab0a0f10515d09624dd00874933a",
+  "gain": 1.8,
+  "by": "proof"
+ },
+ "distinct": {
+  "key": "c2e4c06cc231d5c3e226b012bc35b51f187f13e1bb38e55bb42b394db5bf5b4e",
+  "gain": 1.36,
+  "by": "proof"
+ },
+ "effects": {
+  "key": "3491933c861d14ed9c75c02e569aebb7ae6ce31041ec719ae41bdc5a78bb978c",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
+ "fuse": {
+  "key": "14484c013e53928987e6f01544550e02f4a800ccb2e0607f94e9e83e598ffeee",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
+ "greatest_of_sorted": {
+  "key": "39ed76415a93eb848d6339e6436b15ad3c4e028b7fabe828aec693fe775826d0",
+  "gain": 11.28,
+  "by": "proof"
+ },
+ "in_list": {
+  "key": "d6b6cc611cb03197b47912c7eac7e79b26f0fc47849d575b2c3b2ddd19ac7e36",
+  "gain": 1.27,
+  "by": "proof"
+ },
+ "least_of_sorted": {
+  "key": "b49552d910cb86e017b8dff92595ce9e8a0df9f2217c872978788a177ab8426f",
+  "gain": 11.31,
+  "by": "proof"
+ },
+ "lend": {
+  "key": "099e7b774dc5cc648fa8c7f7b868ae2f677c99949d29d9831418a4fe7218c086",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
+ "once": {
+  "key": "4aec5cbf8c8b31630c72fffd6dc2320fa5ec31e4208417be9ad491ab2665c9f5",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
+ "parallel": {
+  "key": "94d59e62701d213134f92cbf2868345c29401fed6dcea753c6fc498b7802bcdb",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
+ "premises": {
+  "key": "6d33d14c9d35271216ef0ae943ada651f94b373fd6ee8cf664f37fdda2ecdcf0",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
+ "push": {
+  "key": "2dc0394e24da25ae2db859f52b151225e7dc0412bc86df054b2d88e5f5080472",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
+ "stack": {
+  "key": "deafffac7e4be3c826a535c0a085ac0dc95592046b1495dd6009b468a655ef14",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
+ "steps": {
+  "key": "bbdab058ac4704901ae6d9d49e61380921a9cb9a6e7fb4baf2d67df8548c5642",
+  "gain": 1000000000.0,
+  "by": "proof"
+ },
+ "sum_of_list": {
+  "key": "00ade0c026b4ab82e771e8490045cd20c7589f8bd1ab1593202b45b5e0208b33",
+  "gain": 2.28,
+  "by": "proof"
+ },
+ "sum_of_range": {
+  "key": "2119801ae85b8be59d7e99b445874896edfbd8ec68b402dd9a73423d043e36fc",
+  "gain": 8.7,
+  "by": "proof"
+ },
+ "threads": {
+  "key": "1ba80afea38e690c59243760f7c753613cf85ac0f62ea4d8ec7fa947b779be42",
+  "gain": 1000000000.0,
+  "by": "proof"
+ }
+}

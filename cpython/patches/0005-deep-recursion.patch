@@ -1,0 +1,140 @@
+Very deep recursion goes on in the interpreter.
+
+Why:     a call from one compiled function to another takes C stack; between
+         interpreted functions it does not.  A program that raises the
+         recursion limit to 100,000 and uses it got RecursionError.  When three
+         quarters of the C stack are in use, compiled code now calls the
+         interpreter (rt_py.c, c_push), and that runs also compiled functions
+         in its own loop.
+Safe:    nothing changes for functions with the usual vectorcall.  The other
+         vectorcall of a function has to do the same as the function (that is
+         its documented condition).
+Files:   Include/internal/pycore_ceval.h, Python/ceval_macros.h, Python/bytecodes.c;
+         Python/generated_cases.c.h is made by make regen-cases
+Tests:   test_call (test_super_deep)
+
+--- a/Include/fastpy.h
++++ b/Include/fastpy.h
+@@ -1,2 +1,2 @@
+ /* This CPython was built with the patches of fastpy (cpython/patches), up to this number. */
+-#define FASTPY_PATCHES 4
++#define FASTPY_PATCHES 5
+--- a/Include/internal/pycore_ceval.h
++++ b/Include/internal/pycore_ceval.h
+@@ -249,6 +249,19 @@
+ static inline void _Py_LeaveRecursiveCall(void)  {
+ }
+ 
++/* fastpy, patch 0005: is most of the C stack in use? */
++static inline int _Py_CStackLow(PyThreadState *tstate) {
++    _PyThreadStateImpl *_tstate = (_PyThreadStateImpl *)tstate;
++#if _Py_STACK_GROWS_DOWN
++    intptr_t left = (intptr_t)(_Py_get_machine_stack_pointer() - _tstate->c_stack_soft_limit);
++    intptr_t size = (intptr_t)(_tstate->c_stack_top - _tstate->c_stack_soft_limit);
++#else
++    intptr_t left = (intptr_t)(_tstate->c_stack_soft_limit - _Py_get_machine_stack_pointer());
++    intptr_t size = (intptr_t)(_tstate->c_stack_soft_limit - _tstate->c_stack_top);
++#endif
++    return left < (size >> 2) && left > -2 * (intptr_t)_PyOS_STACK_MARGIN_BYTES;
++}
++
+ extern _PyInterpreterFrame* _PyEval_GetFrame(void);
+ 
+ extern PyObject * _PyEval_GetGlobalsFromRunningMain(PyThreadState *);
+--- a/Python/ceval_macros.h
++++ b/Python/ceval_macros.h
+@@ -437,3 +437,9 @@
+     _PyObjectArray_Free(NAME - 1, NAME##_temp);
+ 
+ #define CONVERSION_FAILED(NAME) ((NAME) == NULL)
++
++/* fastpy, patch 0005: does the interpreter run this function in its own loop, which takes no
++   C stack?  Yes, unless there is something else to run instead of it. */
++static inline int _PyFunction_RunsHere(PyThreadState *tstate, PyFunctionObject *func) {
++    return func->vectorcall == _PyFunction_Vectorcall || _Py_CStackLow(tstate);
++}
+--- a/Python/bytecodes.c
++++ b/Python/bytecodes.c
+@@ -3758,7 +3758,7 @@
+             // Check if the call can be inlined or not
+             if (Py_TYPE(callable_o) == &PyFunction_Type &&
+                 tstate->interp->eval_frame == NULL &&
+-                ((PyFunctionObject *)callable_o)->vectorcall == _PyFunction_Vectorcall)
++                _PyFunction_RunsHere(tstate, (PyFunctionObject *)callable_o))
+             {
+                 int code_flags = ((PyCodeObject*)PyFunction_GET_CODE(callable_o))->co_flags;
+                 PyObject *locals = code_flags & CO_OPTIMIZED ? NULL : Py_NewRef(PyFunction_GET_GLOBALS(callable_o));
+@@ -4635,7 +4635,7 @@
+             // Check if the call can be inlined or not
+             if (Py_TYPE(callable_o) == &PyFunction_Type &&
+                 tstate->interp->eval_frame == NULL &&
+-                ((PyFunctionObject *)callable_o)->vectorcall == _PyFunction_Vectorcall)
++                _PyFunction_RunsHere(tstate, (PyFunctionObject *)callable_o))
+             {
+                 int code_flags = ((PyCodeObject*)PyFunction_GET_CODE(callable_o))->co_flags;
+                 PyObject *locals = code_flags & CO_OPTIMIZED ? NULL : Py_NewRef(PyFunction_GET_GLOBALS(callable_o));
+@@ -4899,7 +4899,7 @@
+             else {
+                 if (Py_TYPE(func) == &PyFunction_Type &&
+                     tstate->interp->eval_frame == NULL &&
+-                    ((PyFunctionObject *)func)->vectorcall == _PyFunction_Vectorcall) {
++                    _PyFunction_RunsHere(tstate, (PyFunctionObject *)func)) {
+                     PyObject *callargs = PyStackRef_AsPyObjectSteal(callargs_st);
+                     assert(PyTuple_CheckExact(callargs));
+                     PyObject *kwargs = PyStackRef_IsNull(kwargs_st) ? NULL : PyStackRef_AsPyObjectSteal(kwargs_st);
+--- a/Python/generated_cases.c.h
++++ b/Python/generated_cases.c.h
+@@ -1571,7 +1571,7 @@
+                 }
+                 if (Py_TYPE(callable_o) == &PyFunction_Type &&
+                     tstate->interp->eval_frame == NULL &&
+-                    ((PyFunctionObject *)callable_o)->vectorcall == _PyFunction_Vectorcall)
++                    _PyFunction_RunsHere(tstate, (PyFunctionObject *)callable_o))
+                 {
+                     int code_flags = ((PyCodeObject*)PyFunction_GET_CODE(callable_o))->co_flags;
+                     PyObject *locals = code_flags & CO_OPTIMIZED ? NULL : Py_NewRef(PyFunction_GET_GLOBALS(callable_o));
+@@ -2623,7 +2623,7 @@
+                 else {
+                     if (Py_TYPE(func) == &PyFunction_Type &&
+                         tstate->interp->eval_frame == NULL &&
+-                        ((PyFunctionObject *)func)->vectorcall == _PyFunction_Vectorcall) {
++                        _PyFunction_RunsHere(tstate, (PyFunctionObject *)func)) {
+                         PyObject *callargs = PyStackRef_AsPyObjectSteal(callargs_st);
+                         assert(PyTuple_CheckExact(callargs));
+                         PyObject *kwargs = PyStackRef_IsNull(kwargs_st) ? NULL : PyStackRef_AsPyObjectSteal(kwargs_st);
+@@ -2904,7 +2904,7 @@
+                 int positional_args = total_args - (int)PyTuple_GET_SIZE(kwnames_o);
+                 if (Py_TYPE(callable_o) == &PyFunction_Type &&
+                     tstate->interp->eval_frame == NULL &&
+-                    ((PyFunctionObject *)callable_o)->vectorcall == _PyFunction_Vectorcall)
++                    _PyFunction_RunsHere(tstate, (PyFunctionObject *)callable_o))
+                 {
+                     int code_flags = ((PyCodeObject*)PyFunction_GET_CODE(callable_o))->co_flags;
+                     PyObject *locals = code_flags & CO_OPTIMIZED ? NULL : Py_NewRef(PyFunction_GET_GLOBALS(callable_o));
+@@ -6447,7 +6447,7 @@
+                 }
+                 if (Py_TYPE(callable_o) == &PyFunction_Type &&
+                     tstate->interp->eval_frame == NULL &&
+-                    ((PyFunctionObject *)callable_o)->vectorcall == _PyFunction_Vectorcall)
++                    _PyFunction_RunsHere(tstate, (PyFunctionObject *)callable_o))
+                 {
+                     int code_flags = ((PyCodeObject*)PyFunction_GET_CODE(callable_o))->co_flags;
+                     PyObject *locals = code_flags & CO_OPTIMIZED ? NULL : Py_NewRef(PyFunction_GET_GLOBALS(callable_o));
+@@ -6663,7 +6663,7 @@
+                 else {
+                     if (Py_TYPE(func) == &PyFunction_Type &&
+                         tstate->interp->eval_frame == NULL &&
+-                        ((PyFunctionObject *)func)->vectorcall == _PyFunction_Vectorcall) {
++                        _PyFunction_RunsHere(tstate, (PyFunctionObject *)func)) {
+                         PyObject *callargs = PyStackRef_AsPyObjectSteal(callargs_st);
+                         assert(PyTuple_CheckExact(callargs));
+                         PyObject *kwargs = PyStackRef_IsNull(kwargs_st) ? NULL : PyStackRef_AsPyObjectSteal(kwargs_st);
+@@ -6816,7 +6816,7 @@
+                 int positional_args = total_args - (int)PyTuple_GET_SIZE(kwnames_o);
+                 if (Py_TYPE(callable_o) == &PyFunction_Type &&
+                     tstate->interp->eval_frame == NULL &&
+-                    ((PyFunctionObject *)callable_o)->vectorcall == _PyFunction_Vectorcall)
++                    _PyFunction_RunsHere(tstate, (PyFunctionObject *)callable_o))
+                 {
+                     int code_flags = ((PyCodeObject*)PyFunction_GET_CODE(callable_o))->co_flags;
+                     PyObject *locals = code_flags & CO_OPTIMIZED ? NULL : Py_NewRef(PyFunction_GET_GLOBALS(callable_o));

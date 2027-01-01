@@ -1,0 +1,77 @@
+A Python function never reports the return of a C function.
+
+Why:     with sys.monitoring, the interpreter reports C_RETURN or C_RAISE after
+         a call that it did not turn into a frame of its own.  A function
+         compiled by fastpy is a Python function with another vectorcall, so
+         the tools were told about the return of a C function that is none.
+Safe:    f(*args) has always had this test (CALL_FUNCTION_EX); f(...) and
+         f(k=...) now have it too.  Functions with the usual vectorcall do not
+         get here.
+Files:   Python/bytecodes.c; Python/generated_cases.c.h is made from it by
+         make regen-cases
+Tests:   test_monitoring
+
+--- a/Include/fastpy.h
++++ b/Include/fastpy.h
+@@ -1,2 +1,2 @@
+ /* This CPython was built with the patches of fastpy (cpython/patches), up to this number. */
+-#define FASTPY_PATCHES 2
++#define FASTPY_PATCHES 3
+--- a/Python/bytecodes.c
++++ b/Python/bytecodes.c
+@@ -3790,7 +3790,7 @@
+                 total_args | PY_VECTORCALL_ARGUMENTS_OFFSET,
+                 NULL);
+             STACKREFS_TO_PYOBJECTS_CLEANUP(args_o);
+-            if (opcode == INSTRUMENTED_CALL) {
++            if (opcode == INSTRUMENTED_CALL && !PyFunction_Check(callable_o)) {
+                 PyObject *arg = total_args == 0 ?
+                     &_PyInstrumentation_MISSING : PyStackRef_AsPyObjectBorrow(arguments[0]);
+                 if (res_o == NULL) {
+@@ -4669,7 +4669,7 @@
+                 positional_args | PY_VECTORCALL_ARGUMENTS_OFFSET,
+                 kwnames_o);
+             STACKREFS_TO_PYOBJECTS_CLEANUP(args_o);
+-            if (opcode == INSTRUMENTED_CALL_KW) {
++            if (opcode == INSTRUMENTED_CALL_KW && !PyFunction_Check(callable_o)) {
+                 PyObject *arg = total_args == 0 ?
+                     &_PyInstrumentation_MISSING : PyStackRef_AsPyObjectBorrow(arguments[0]);
+                 if (res_o == NULL) {
+--- a/Python/generated_cases.c.h
++++ b/Python/generated_cases.c.h
+@@ -1624,7 +1624,7 @@
+                     NULL);
+                 stack_pointer = _PyFrame_GetStackPointer(frame);
+                 STACKREFS_TO_PYOBJECTS_CLEANUP(args_o);
+-                if (opcode == INSTRUMENTED_CALL) {
++                if (opcode == INSTRUMENTED_CALL && !PyFunction_Check(callable_o)) {
+                     PyObject *arg = total_args == 0 ?
+                     &_PyInstrumentation_MISSING : PyStackRef_AsPyObjectBorrow(arguments[0]);
+                     if (res_o == NULL) {
+@@ -2964,7 +2964,7 @@
+                     kwnames_o);
+                 stack_pointer = _PyFrame_GetStackPointer(frame);
+                 STACKREFS_TO_PYOBJECTS_CLEANUP(args_o);
+-                if (opcode == INSTRUMENTED_CALL_KW) {
++                if (opcode == INSTRUMENTED_CALL_KW && !PyFunction_Check(callable_o)) {
+                     PyObject *arg = total_args == 0 ?
+                     &_PyInstrumentation_MISSING : PyStackRef_AsPyObjectBorrow(arguments[0]);
+                     if (res_o == NULL) {
+@@ -6494,7 +6494,7 @@
+                     NULL);
+                 stack_pointer = _PyFrame_GetStackPointer(frame);
+                 STACKREFS_TO_PYOBJECTS_CLEANUP(args_o);
+-                if (opcode == INSTRUMENTED_CALL) {
++                if (opcode == INSTRUMENTED_CALL && !PyFunction_Check(callable_o)) {
+                     PyObject *arg = total_args == 0 ?
+                     &_PyInstrumentation_MISSING : PyStackRef_AsPyObjectBorrow(arguments[0]);
+                     if (res_o == NULL) {
+@@ -6870,7 +6870,7 @@
+                     kwnames_o);
+                 stack_pointer = _PyFrame_GetStackPointer(frame);
+                 STACKREFS_TO_PYOBJECTS_CLEANUP(args_o);
+-                if (opcode == INSTRUMENTED_CALL_KW) {
++                if (opcode == INSTRUMENTED_CALL_KW && !PyFunction_Check(callable_o)) {
+                     PyObject *arg = total_args == 0 ?
+                     &_PyInstrumentation_MISSING : PyStackRef_AsPyObjectBorrow(arguments[0]);
+                     if (res_o == NULL) {
