@@ -51,6 +51,17 @@ with ThreadPoolExecutor(8) as ex:
 | 用 f-string 排 10 萬行表格再 `join` | 223 | 113 | 61 | 34 | 6.5 | 270 | 332 |
 | 拆開 3 萬行數字並加總，回傳 `list[int]` | 83 | 42 | 25 | 14 | 5.8 | 69 | 106 |
 
+`bytes`、`%`、排序 `tuple`、一次回傳幾個結果（2027-01-02，機器空閒時測；每次呼叫的毫秒數，共 16 次）：
+
+| 程式 | 1 | 2 | 4 | 8 | 8 個時快幾倍 | 不放開 GIL | 一般 CPython |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| 分析 `bytes` 的伺服器紀錄，回傳 `tuple[int, dict, list[tuple]]` | 17.7 | 9.7 | 5.4 | 2.8 | 6.4 | 19 | 27 |
+| 用 `"%6d %-8s %10.3f"` 排 15 萬行 | 14.9 | 8.2 | 4.7 | 2.4 | 6.2 | 28 | 32 |
+| 逐位元算 `bytes` 的 CRC-32 | 1.6 | 0.9 | 0.5 | 0.26 | 6.2 | 1.6 | 107 |
+| 排序 20 萬個 `(float, int)` | 33 | 20 | 11 | 6.2 | 5.3 | 84 | 121 |
+
+`%` 與排序 `tuple` 的第一版用 8 個執行緒時也快了 4 到 6 倍，但只有一個執行緒時要 58 與 127 ms，比拿著 GIL 還慢。只比較 1 個與 8 個執行緒看不出這件事，和「不放開 GIL」那一欄比才看得出來。現在 `%` 直接寫進同一塊緩衝區，`%.3f` 的數字用 128 位元整數精確算出；排序則把每個 `tuple` 的第一項轉成數字放在旁邊。
+
 把工作按鍵分組的程式（同一天，`dict[str, list[int]]`，20 萬個字）：1 個執行緒 42 ms，8 個 21 ms，只快 2 倍，因為複製收到的 `list[str]` 要拿著 GIL。回傳六萬多個小物件的版本完全不會變快，所以現在會自動改為不放開（見第四節）。
 
 只有一個執行緒時，放開 GIL 的版本有的慢一到兩成五：多了複製參數，以及把結果做成 Python 物件。
@@ -103,8 +114,10 @@ python3 -m fastpy.core check prog.py --mode thread_safe --lean
 ## 三、目前認得的私有物件
 
 - 數字。
-- 元素是數字的 `list`，以及這種 `list` 的 `list`（可以多層）。能用的操作：建立、`[x] * n`、串列生成式、讀寫元素、`append`、`extend`、`insert`、`pop`、`del`、`len`、切片、`+`、`sort`、`reverse`、`index`、`count`。
-- `str`：取字元、切片、`+`、`+=`、比較、`in`、`ord`、`chr`、`str()`、`repr()`、`int()`、`float()`、f-string、`split`、`join`、`replace`、`strip`、`find`、`lower` 等約 40 個方法。元素是 `str` 的 `list` 也可以。
+- 元素是數字的 `list`，以及這種 `list` 的 `list`（可以多層）。能用的操作：建立、`[x] * n`、串列生成式、讀寫元素、`append`、`extend`、`insert`、`pop`、`del`、`len`、切片、指定與刪除切片、`+`、`sort`、`reverse`、`index`、`count`。`tuple` 的 `list` 也可以排序。
+- `str`：取字元、切片、`+`、`+=`、比較、`in`、`ord`、`chr`、`str()`、`repr()`、`int()`、`float()`、f-string、`split`、`join`、`replace`、`strip`、`find`、`lower` 等約 40 個方法。元素是 `str` 的 `list` 也可以。格式字串固定的 `%` 也可以，支援 `d i s f F e x X o %`。
+- `bytes`（`rt_bytes.c`）：取元素、切片、`+`、`*`、比較、`in`、當鍵、`bytes(list)`、UTF-8 的 `decode` 與 `str.encode`，以及 `find`、`count`、`split`、`strip`、`replace`、`join`、`startswith`、`upper`、`hex` 等方法。
+- 以上各種值的位置都可以是 `None`，在 `set` 和 `tuple` 裡也可以。
 - 原生類別的物件，欄位是以上各種或其他這類物件；類別沒有 `__del__`。欄位也可以是 `None`，物件也可以持有同類別的其他物件。
 - `tuple`：裡面是數字，或這種 `tuple`。
 - `dict`：鍵是數字、`str` 或上述 `tuple`；值是數字、`str`、`list`、物件，或另一個這種 `dict`。
@@ -118,14 +131,14 @@ python3 -m fastpy.core check prog.py --mode thread_safe --lean
 
 **回傳值**可以是以上各種（`buffer` 除外）。拿回 GIL 之後才照著做出真正的 Python 物件：
 
-- 同一個物件出現兩次，做出來也是同一個。
+- 同一個物件出現兩次，做出來也是同一個。一次回傳幾個結果時，結果之間也是如此：先把最後一個以外的放到一旁，再一次全部做出來。
 - 直接回傳 `str` 參數時，拿到的就是原來那個物件。
 - 從收到的 `list` 取出一個 `str` 再回傳，會得到內容相同的**新**物件，`is` 的結果因此和 CPython 不同；`==` 不受影響。
 - 把收到的 `list` 或物件本身傳回去的函數維持上鎖，因為呼叫者會期待拿到同一個。
 
 **少數字串工作會中途放棄**，拿回 GIL 由原版重跑，答案不變：例如 `ß`、`ǆ` 這類改大小寫時長度或規則特殊的字母，以及 `repr` 少數很難印的浮點數。同一個函數常常放棄時，會越來越少嘗試放開。
 
-**還不行**：修改參數，`bytes` 的方法，`%` 格式化，`set` 裡或 `list` 中的 `tuple` 裡的 `None`，排序 `tuple`，讀寫模組變數，以及沒有型別標註、由物件模式執行的程式。
+**還不行**：修改參數，`bytearray`，排序時的 `key=`，格式字串不固定的 `%`，UTF-8 以外的編碼，讀寫模組變數，以及沒有型別標註、由物件模式執行的程式。
 
 ## 四、怎麼執行
 
@@ -141,6 +154,6 @@ python3 -m fastpy.core check prog.py --mode thread_safe --lean
 
 - `tests/test_free.py`：另一個執行緒不斷改參數時，函數看到的必須是某一瞬間的內容；例外、追蹤、遞迴上限、記憶體是否全部釋放、短函數不放開。
 - `tests/test_threads.py`：哪些證得出來、原因是否正確，以及 Lean 會拒絕錯誤的證明。
-- `tests/test_text.py`：沒有 GIL 時用的字串函數，對所有 Unicode 字元與隨機字串，逐一和 Python 比對。
+- `tests/test_text.py`：沒有 GIL 時用的 `str`、`bytes`、`%` 與排序函數，逐一和 Python 比對：所有 Unicode 字元、隨機的值，以及剛好落在兩個可寫出的數正中間的數。
 - `tests/test_free_calls.py`：檢查機器碼，沒有 GIL 時只能呼叫清單上的 CPython 函數。升級 CPython 後一定要跑。
 - `tests/fuzz_free.py`：隨機函數由 3 個執行緒同時呼叫，答案與參數事後的內容都和 Python 比對，並計算真正放開 GIL 的次數。

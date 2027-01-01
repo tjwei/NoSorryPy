@@ -8,7 +8,7 @@ import builtins
 import math
 from contextlib import contextmanager, nullcontext
 
-from .check import apart, native_storage, MATH2, METHODS, MODULE, Default, Given, imports, open_, wide
+from .check import apart, least, native_storage, MATH2, METHODS, MODULE, Default, Given, imports, open_, wide
 from . import rand, resume, stale
 from .ir import (ARRAY, LIMITS, ANY, BOOL, BYTES, CHAR, FLOAT, INT, NONE, OBJ, RT, STR, CSTR, ENT, VRT, Block, Const, Func, Instr, Loop, MATH, Temp, ELEM, ELEMS, EXC, SCALAR,
                  dict_kinds, head, is_buf, is_list, is_opt, is_ref, is_set, is_sub, is_tuple, kind, plain_list, results, show, stored)
@@ -959,7 +959,7 @@ class Lower:
             return self.m.consts[e.id]
         if isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub):
             v = self.const(e.operand)
-            return None if v is None else -v
+            return None if v is None or not -2**63 <= -v < 2**63 else -v
 
     # ---- statements
     def body(self, body):
@@ -2483,6 +2483,8 @@ class Lower:
             return self.relation("eq", a, b) if a.ty == CHAR else self.rt("str_has", self.text(b), a)
         if t == STR:
             return self.rt("char_in", b, self.cast(a, INT)) if a.ty == CHAR else self.rt("str_has", b, a)
+        if t == BYTES and a.ty in (BYTES, INT, BOOL):
+            return self.rt("bytes_has", b, a) if a.ty == BYTES else self.rt("byte_in", b, self.conv(a, INT))
         if head(t) == "dict":
             return self.dict_find(b, self.key(b, a))[0]
         if t == FS:
@@ -2803,6 +2805,8 @@ class Lower:
             if isinstance(e.operand, ast.BoolOp):
                 return self.negate(self.truth_of(e.operand))
             return self.negate(self.truth(self.expr(e.operand)))
+        if least(e):
+            return I(-2**63)
         v = self.present(self.expr(e.operand))
         c = self.m.calls.get(id(e))
         if head(v.ty) == "any" or c == ("dynamic",):
@@ -2815,7 +2819,7 @@ class Lower:
             return v
         if isinstance(e.op, ast.Invert):
             return self.emit("ixor", [v, I(-1)], INT)
-        if isinstance(v, Const):
+        if isinstance(v, Const) and (v.ty != INT or v.v != -2**63):
             return Const(-v.v, v.ty)
         return self.emit("fneg", [v], FLOAT) if v.ty == FLOAT else self.emit("isub", [ZERO, v], INT, "trap", self.err())
 
@@ -4065,8 +4069,8 @@ class Lower:
             a = [self.gather(e.args[0], ("list", ANY))]
         elif spec == "S" and id(e.args[0]) in self.m.loose_joins:
             a = [self.sequence(e.args[0], ("list", ANY))]
-        elif spec == "S":
-            a = [self.sequence(e.args[0], ("list", STR))]
+        elif spec in ("S", "J"):
+            a = [self.sequence(e.args[0], ("list", STR if spec == "S" else BYTES))]
         elif spec and not spec.strip("*"):
             a = []
             for k, x in enumerate(e.args):
@@ -4578,7 +4582,7 @@ class Lower:
         return self.make("dict_copy", self.present(self.expr(e.args[0])), ty=self.ty(e)) if e.args else self.new_dict(self.ty(e))
 
     def b_bytes(self, e):
-        return self.unbox(self.vrt("call", self.konst(("type", "bytes")), [self.gather(e.args[0], ("list", INT))]), BYTES)
+        return self.make("bytes_of", self.gather(e.args[0], ("list", INT)), ty=BYTES)
 
 
 def pattern(t):

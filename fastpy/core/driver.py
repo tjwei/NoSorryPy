@@ -327,7 +327,7 @@ def objects(table, classes=None):
             x = sys.intern(x) if type(x) is str else x
         elif what == "fixed":                        # never counted, for code that runs without the GIL
             if x not in FIXED:
-                FIXED[x] = runtime().text_fixed(sys.intern(x))
+                FIXED[x] = runtime().text_fixed(sys.intern(x) if type(x) is str else x)
             x = FIXED[x]
         elif what == "module":
             x = classes

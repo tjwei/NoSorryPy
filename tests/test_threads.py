@@ -257,6 +257,63 @@ def group_any(t: str) -> int:
 def in_order(xs: list[tuple[int, int]]) -> int:
     return sorted(xs)[0][0]
 @native
+def in_order_any(n: int) -> int:
+    xs = [[i, n] for i in range(n)]
+    xs.sort()
+    return xs[0][0]
+@native
+def several(n: int) -> tuple[int, list[int], str]:
+    return n, [i for i in range(n)], "done"
+@native
+def several_given(xs: list[int]) -> tuple[int, list[int]]:
+    return len(xs), xs
+@native
+def percent(n: int, x: float, s: str) -> str:
+    return "%05d|%-8s|%.2f%%" % (n, s, x)
+@native
+def percent_any(s: str, n: int) -> str:
+    return s % n
+@native
+def percent_repr(s: str) -> str:
+    return "%r" % s
+@native
+def raw(b: bytes, n: int) -> tuple[bytes, int, str, list[bytes]]:
+    c = bytes([x ^ 255 for x in b]) + b"!" * n
+    return c[1:-1], b.find(b"a") + int(n in b) + int(b < c), b.upper().decode(), sorted(b.split(b","))
+@native
+def raw_codec(s: str) -> bytes:
+    return s.encode("latin-1")
+@native
+def raw_repr(b: bytes) -> str:
+    return repr(b)
+@native
+def parts_in(n: int) -> list[str]:
+    xs = [str(i) for i in range(n)]
+    xs[1:3] = ["a", "b", "c"]
+    xs[:0] = xs
+    del xs[::2]
+    return xs
+@native
+def parts_given(xs: list[int]) -> int:
+    xs[1:3] = [1]
+    return len(xs)
+@native
+def parts_any(xs: list[int]) -> list[int]:
+    ys = [0] * 9
+    ys[2:4] = xs[::-1]
+    ys[:2] = ys[3:] + xs[1:]
+    return ys
+@native
+def none_in(n: int) -> list[tuple[int, str | None]]:
+    s: set[int | None] = {None}
+    d: dict[tuple[int | None, int], int] = {}
+    xs: list[tuple[int, str | None]] = []
+    for i in range(n):
+        s.add(i % 3)
+        d[None if i % 2 else i, 1] = i
+        xs.append((len(s) + len(d), None if i % 3 else str(i)))
+    return xs
+@native
 def odd_format(n: int) -> str:
     return f"{n:n}"
 @native
@@ -327,7 +384,7 @@ WANT = {"set_both": None, "set_or_to": "it changes 's'", "set_update": "it chang
         "numbers": None, "objects": None, "nested": None, "recursive": None, "through": None, "takes": None, "changes": "it changes 'xs'", "row": "it changes 'm'", "kept": "it changes 'xs'", "looks": None, "back": "it changes 'a'", "through_changes": "it changes 'xs'", "swapped": "it changes 'xs'", "views": None, "sets": "", "table": None,
         "words": None, "tables": None, "dict_changes": "it changes 'd'", "set_changes": "it changes 's'", "in_dict": "it changes 'xs'", "constant": "", "text_keys": None, "gives": None, "prints": "", "module": "variable of the module",
         "loud": "__del__", "link": None, "maybe_loud": "can be None", "deep": "(in 'prints')", "text": None, "count": None, "shown": None,
-        "gives_back": "it gives back 'xs'", "coded": "a bytes object", "groups": None, "group_read": None, "group_key": None, "group_changes": "it changes 'd'", "group_changes_items": "it changes 'd'", "group_changes_one": "it changes 'd'", "group_sets": "it changes 'd'", "group_holds": "it changes 'xs'", "group_any": "a dict", "in_order": "it sorts", "odd_format": "it formats", "words_change": "it changes 'xs'"}
+        "gives_back": "it gives back 'xs'", "none_in": None, "coded": None, "raw": None, "raw_codec": None, "raw_repr": "it makes a string", "parts_in": None, "parts_given": "it changes 'xs'", "parts_any": None, "groups": None, "group_read": None, "group_key": None, "group_changes": "it changes 'd'", "group_changes_items": "it changes 'd'", "group_changes_one": "it changes 'd'", "group_sets": "it changes 'd'", "group_holds": "it changes 'xs'", "group_any": "a dict", "in_order": None, "in_order_any": "it sorts", "odd_format": "it formats", "several": None, "several_given": "it gives back 'xs'", "percent": None, "percent_any": "%", "percent_repr": "%", "words_change": "it changes 'xs'"}
 p = claims.read(SRC, "x.py")
 good = []
 for f, want in WANT.items():

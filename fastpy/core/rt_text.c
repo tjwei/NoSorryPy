@@ -27,7 +27,8 @@ static PyObject*fixed_of(PyObject*c){ if(!fixed_n) return c; PyObject*o=fixed_at
 static int fixed_add(PyObject*c,PyObject*o){ if(3*(fixed_n+1)>2*fixed_mask){ __typeof__(fixed_at) was=fixed_at,t=PyMem_RawCalloc(fixed_mask?2*(fixed_mask+1):256,sizeof*t); size_t n=was?fixed_mask+1:0; if(!t) return 1;
         fixed_at=t; fixed_mask=n?2*n-1:255; for(size_t i=0;i<n;i++) if(was[i].copy) fixed_at[fixed_slot(was[i].copy)]=was[i]; PyMem_RawFree(was); }
     size_t i=fixed_slot(c); fixed_at[i].copy=c; fixed_at[i].of=Py_NewRef(o); fixed_n++; return 0; }
-static PyObject*text_fixed(PyObject*_,PyObject*o){ if(!PyUnicode_CheckExact(o)){ PyErr_SetString(PyExc_TypeError,"str"); return NULL; } if(PyUnstable_IsImmortal(o)&&PyObject_Hash(o)!=-1) return Py_NewRef(o);
+static PyObject*bytes_fixed(PyObject*o); static Ro own_bytes_slice(PyObject*o,i64 a,i64 m,i64 st); static Ro own_bytes_cat(PyObject*a,PyObject*b); static Ro own_bytes_times(PyObject*a,i64 k);
+static PyObject*text_fixed(PyObject*_,PyObject*o){ if(PyBytes_CheckExact(o)) return bytes_fixed(o); if(!PyUnicode_CheckExact(o)){ PyErr_SetString(PyExc_TypeError,"str"); return NULL; } if(PyUnstable_IsImmortal(o)&&PyObject_Hash(o)!=-1) return Py_NewRef(o);
     PyObject*c=PyUnicode_New(PyUnicode_GET_LENGTH(o),PyUnicode_MAX_CHAR_VALUE(o)); if(!c) return NULL; memcpy(PyUnicode_DATA(c),PyUnicode_DATA(o),(size_t)(PyUnicode_GET_LENGTH(o)*PyUnicode_KIND(o)));
     if(PyObject_Hash(c)==-1||fixed_add(c,o)) return PyErr_Occurred()?NULL:PyErr_NoMemory(); c->ob_refcnt=_Py_IMMORTAL_INITIAL_REFCNT; return c; }
 
@@ -159,6 +160,10 @@ static Ri n_o_str_int_(PyObject*s,i64 base){ Txt t=txt(s); i64 p=0,q=t.n; if(bas
     i64 v=0; for(;p<q;p++){ Py_UCS4 c=at(t,p); int d=a_digit(c)?(int)c-'0':a_lower(c)?(int)c-'a'+10:a_upper(c)?(int)c-'A'+10:99; if(d>=base||__builtin_mul_overflow(v,base,&v)||__builtin_sub_overflow(v,d,&v)) return BAD(Ri); } if(!neg&&v==INT64_MIN) return BAD(Ri); return (Ri){0,neg?v:-v}; }
 static Rf n_o_str_float_(PyObject*s){ Txt t=txt(s); char b[64]; i64 p=0,q=t.n; if(!PyUnicode_IS_ASCII(s)) return BAD(Rf); while(p<q&&blank(at(t,p))) p++; while(q>p&&blank(at(t,q-1))) q--; if(p==q||q-p>=64) return BAD(Rf);
     for(i64 i=p;i<q;i++){ Py_UCS4 c=at(t,i); if(!a_digit(c)&&c!='.'&&c!='e'&&c!='E'&&c!='+'&&c!='-') return BAD(Rf); b[i-p]=(char)c; } b[q-p]=0; char*e; f64 v=strtod(b,&e); return *e||v-v!=0?BAD(Rf):(Rf){0,v}; }      /* (too large: Python knows) */
+/* v >= 0 with so many digits after the point, and the nearest even one if it is just between two: v is a whole number of 2^-k, so that whole numbers are enough -> how many characters, or -1 */
+static int own_fixed(char*out,f64 v,i64 digits){ static const u64 ten[]={1,10,100,1000,10000,100000,1000000,10000000,100000000,1000000000,10000000000,100000000000,1000000000000,10000000000000,100000000000000,1000000000000000}; if(!(v<0x1p62)||digits>15) return -1;
+    u64 w=(u64)v,q=0; f64 f=v-(f64)w; if(f!=0){ int e; u64 m=(u64)ldexp(frexp(f,&e),53); int k=53-e; if(k<128){ unsigned __int128 x=(unsigned __int128)m*ten[digits],half=(unsigned __int128)1<<(k-1),rest; q=(u64)(x>>k); rest=x&((half<<1)-1); if(rest>half||(rest==half&&((digits?q:w)&1))) q++; } if(digits?q==ten[digits]:q){ q=0; w++; } }
+    char b[24]; int i=24; do{ b[--i]=(char)('0'+w%10); w/=10; }while(w); int n=24-i; memcpy(out,b+i,(size_t)n); if(digits){ out[n]='.'; for(i64 j=digits;j;j--){ out[n+j]=(char)('0'+q%10); q/=10; } n+=(int)digits+1; } return n; }
 /* format(o, spec) for [[fill]align][sign][0][width][,][.digits][type] of ints, floats and strings (theorems/threads.py, SPEC, has the same) */
 static Ro n_o_format(PyObject*o,PyObject*spec){ Txt s=txt(spec); i64 i=0,w=0,prec=-1; Py_UCS4 fill=' ',align=0,sign='-',ty=0; int comma=0,zero=0,signs=0,filled=0;
 #define IS_ALIGN(c) ((c)=='<'||(c)=='>'||(c)=='^'||(c)=='=')
@@ -170,7 +175,7 @@ static Ro n_o_format(PyObject*o,PyObject*spec){ Txt s=txt(spec); i64 i=0,w=0,pre
     if(PyBool_Check(o)) return BAD(Ro);
     if(PyLong_CheckExact(o)&&(!ty||ty=='d'||ty=='x'||ty=='X'||ty=='b'||ty=='o')){ Ri v=n_o_unbox_int(o); if(v.e||prec>=0||(comma&&ty&&ty!='d')) return BAD(Ro); u64 u=v.v<0?-(u64)v.v:(u64)v.v; unsigned base=ty=='x'||ty=='X'?16:ty=='b'?2:ty=='o'?8:10; char d[70],*q=d+70; const char*set=ty=='X'?"0123456789ABCDEF":"0123456789abcdef"; do{ *--q=set[u%base]; u/=base; }while(u); n=(int)(d+70-q); *p=v.v<0?'-':'+'; memcpy(p+1,q,(size_t)n); n++; }
     else { f64 v; if(PyFloat_CheckExact(o)) v=PyFloat_AS_DOUBLE(o); else { Ri x=n_o_unbox_int(o); if(x.e||x.v>(1ll<<53)||x.v<-(1ll<<53)) return BAD(Ro); v=(f64)x.v; } if(v-v!=0) return BAD(Ro); int neg=signbit(v)!=0; if(neg) v=-v; *p=neg?'-':'+';
-        if(!ty){ if(prec>=0) return BAD(Ro); n=own_repr(p+1,v); if(n<0) return BAD(Ro); } else if(ty=='f'||ty=='F') n=snprintf(p+1,690,"%.*f",prec<0?6:(int)prec,v); else if(ty=='e') n=snprintf(p+1,690,"%.*e",prec<0?6:(int)prec,v); else if(ty=='%'){ v*=100; if(v-v!=0) return BAD(Ro); n=snprintf(p+1,690,"%.*f%%",prec<0?6:(int)prec,v); } else return BAD(Ro); if(n<0||n>=690) return BAD(Ro); n++; }
+        if(!ty){ if(prec>=0) return BAD(Ro); n=own_repr(p+1,v); if(n<0) return BAD(Ro); } else if((ty=='f'||ty=='F')&&(n=own_fixed(p+1,v,prec<0?6:prec))>=0) ; else if(ty=='f'||ty=='F') n=snprintf(p+1,690,"%.*f",prec<0?6:(int)prec,v); else if(ty=='e') n=snprintf(p+1,690,"%.*e",prec<0?6:(int)prec,v); else if(ty=='%'){ v*=100; if(v-v!=0) return BAD(Ro); n=snprintf(p+1,690,"%.*f%%",prec<0?6:(int)prec,v); } else return BAD(Ro); if(n<0||n>=690) return BAD(Ro); n++; }
     if(comma){ int whole=1; while(whole<n&&a_digit((Py_UCS1)p[whole])) whole++; char c[700]; int k=0; if(n+whole/3>=700) return BAD(Ro); for(int j=0;j<n;j++){ if(j>1&&j<whole&&(whole-j)%3==0) c[k++]=','; c[k++]=p[j]; } memcpy(p,c,(size_t)k); n=k; }
     if(*p=='+'){ if(sign=='-'){ p++; n--; } else *p=(char)sign; } int head=*p=='-'||*p=='+'||*p==' ';
     if(w<=n) return given_(own_ascii(p,n)); i64 more=w-n,l=align=='<'?0:align=='^'?more/2:more; PyObject*c=own_ascii(p,n),*r=c?own_pad(c,l,more-l,fill):NULL; n_o_drop(c); if(r&&align=='='&&head){ Py_UCS4 x=at(txt(r),more); put(r,more,fill); put(r,0,x); } return given_(r); }
@@ -178,12 +183,28 @@ static Ro n_o_format(PyObject*o,PyObject*spec){ Txt s=txt(spec); i64 i=0,w=0,pre
 /* ---- lists and parts of lists and strings */
 static void own_reverse(PyObject*l){ i64 n=Py_SIZE(l); if(own_size(l)==1){ uint8_t*d=*own_data(l); for(i64 i=0,j=n-1;i<j;i++,j--){ uint8_t t=d[i]; d[i]=d[j]; d[j]=t; } } else { u64*d=*own_data(l); for(i64 i=0,j=n-1;i<j;i++,j--){ u64 t=d[i]; d[i]=d[j]; d[j]=t; } } }
 static i64 n_o_reverse(PyObject*l){ own_reverse(l); return 0; }
-static Ro n_o_slice(PyObject*o,i64 a,i64 b,i64 st,i64 given){ int text=PyUnicode_CheckExact(o); if(!text&&!own_list(o)) return BAD(Ro); i64 n=text?PyUnicode_GET_LENGTH(o):Py_SIZE(o),m; if(!(given&4)) st=1; if(!st||st==INT64_MIN) return BAD(Ro);
+static Ro n_o_slice(PyObject*o,i64 a,i64 b,i64 st,i64 given){ int text=PyUnicode_CheckExact(o),raw=PyBytes_CheckExact(o); if(!text&&!raw&&!own_list(o)) return BAD(Ro); i64 n=text?PyUnicode_GET_LENGTH(o):Py_SIZE(o),m; if(!(given&4)) st=1; if(!st||st==INT64_MIN) return BAD(Ro);
     i64 lo=st<0?-1:0,hi=st<0?n-1:n; if(!(given&1)) a=st<0?hi:lo; else if(a<0){ a+=n; if(a<lo) a=lo; } else if(a>hi) a=hi; if(!(given&2)) b=st<0?lo:hi; else if(b<0){ b+=n; if(b<lo) b=lo; } else if(b>hi) b=hi;
     m=st>0?(b>a?(b-a-1)/st+1:0):(a>b?(a-b-1)/-st+1:0);
+    if(raw) return own_bytes_slice(o,a,m,st);
     if(text){ if(st==1||!m) return given_(own_sub(o,m?a:0,m?b:0)); Txt t=txt(o); PyObject*r=own_str(m,PyUnicode_MAX_CHAR_VALUE(o)); if(!r) return BAD(Ro); for(i64 i=0;i<m;i++,a+=st) put(r,i,at(t,a)); return given_(own_tight(r)); }
     i64 z=own_size(o); Ro r=n_o_list_new(own_plain(o)?'O':((NList*)o)->dt,m); if(r.e) return r; char*d=*own_data(r.v),*s=*own_data(o); if(!m) return r;
     if(st==1) memcpy(d,s+a*z,(size_t)(m*z)); else if(z==1) for(i64 i=0;i<m;i++,a+=st) d[i]=s[a]; else for(i64 i=0;i<m;i++,a+=st) ((u64*)d)[i]=((u64*)s)[a]; if(own_plain(o)) own_items((PyObject**)d,m); ((PyVarObject*)r.v)->ob_size=m; return r; }
+/* x[a:b:st] of a list with n items: where it starts -> how many.  Without a step b is where it ends, too, which is never before a */
+static i64 own_bounds(i64 n,i64*a,i64*b,i64*st,i64 given){ if(!(given&4)) *st=1; if(!*st||*st==INT64_MIN) return -1; i64 lo=*st<0?-1:0,hi=*st<0?n-1:n;
+    if(!(given&1)) *a=*st<0?hi:lo; else if(*a<0){ *a+=n; if(*a<lo) *a=lo; } else if(*a>hi) *a=hi; if(!(given&2)) *b=*st<0?lo:hi; else if(*b<0){ *b+=n; if(*b<lo) *b=lo; } else if(*b>hi) *b=hi;
+    return *st>0?(*b>*a?(*b-*a-1)/ *st+1:0):(*a>*b?(*a-*b-1)/-*st+1:0); }
+/* l[a:b:st] = v, or del l[a:b:st] if v is NULL: a list of the same kind, perhaps l itself */
+static i64 n_o_set_slice(PyObject*l,i64 a,i64 b,i64 st,i64 given,PyObject*v){ if(!own_list(l)||(v&&Py_TYPE(v)!=Py_TYPE(l))) return 1; i64 n=Py_SIZE(l),z=own_size(l),m=own_bounds(n,&a,&b,&st,given); if(m<0) return 1; int plain=own_plain(l);
+    PyObject*mine=NULL; if(v==l){ Ro r=n_o_slice(v,0,0,1,0); if(r.e) return 1; v=mine=r.v; } i64 k=v?Py_SIZE(v):0;
+    if(st!=1&&v){ if(k!=m){ n_o_drop(mine); return 1; } char*d=*own_data(l),*s=k?*own_data(v):NULL; for(i64 i=0;i<m;i++,a+=st){ if(plain){ PyObject*x=((PyObject**)s)[i],*old=((PyObject**)d)[a]; own_keep(x); ((PyObject**)d)[a]=x; n_o_drop(old); } else memcpy(d+a*z,s+i*z,(size_t)z); } n_o_drop(mine); return 0; }
+    if(st!=1){ if(st<0&&m){ a+=(m-1)*st; st=-st; } if(!m) return 0; char*d=*own_data(l); i64 o=a; for(i64 i=a,next=a,left=m;i<n;i++){ if(left&&i==next){ next+=st; left--; if(plain) n_o_drop(((PyObject**)d)[i]); continue; } memmove(d+o*z,d+i*z,(size_t)z); o++; } ((PyVarObject*)l)->ob_size=n-m; return 0; }
+    if(n-m+k>*own_cap(l)&&own_room(l,n-m+k+((n-m+k)>>1))) return 1;
+    char*d=*own_data(l); PyObject*few[8],**old=few; if(plain&&m){ if(m>8&&!(old=malloc((size_t)m*8))) return 1; memcpy(old,d+a*z,(size_t)m*8); } if(n>a+m) memmove(d+(a+k)*z,d+(a+m)*z,(size_t)((n-a-m)*z)); if(k){ memcpy(d+a*z,*own_data(v),(size_t)(k*z)); if(plain) own_items((PyObject**)d+a,k); }
+    ((PyVarObject*)l)->ob_size=n-m+k; if(plain){ for(i64 i=0;i<m;i++) n_o_drop(old[i]); if(old!=few) free(old); } n_o_drop(mine); return 0; }
+static i64 n_o_set_part(PyObject*l,i64 i,i64 j,i64 g,PyObject*x,i64 a,i64 b,i64 st,i64 m){ Ro r=n_o_slice(x,a,b,st,m); if(r.e) return 1; i64 e=n_o_set_slice(l,i,j,1,g,r.v); n_o_drop(r.v); return e; }
+static Ro n_o_slice_two(PyObject*x,i64 a,i64 b,i64 m,PyObject*y,i64 c,i64 d,i64 k){ Ro r=n_o_slice(x,a,b,1,m),s=r.e?r:n_o_slice(y,c,d,1,k); if(s.e||n_o_extend(r.v,s.v)) return BAD(Ro); n_o_drop(s.v); return r; }
+static i64 n_o_set_two(PyObject*l,i64 i,i64 j,i64 g,PyObject*x,i64 a,i64 b,i64 m,PyObject*y,i64 c,i64 d,i64 k){ Ro r=n_o_slice_two(x,a,b,m,y,c,d,k); if(r.e) return 1; i64 e=n_o_set_slice(l,i,j,1,g,r.v); n_o_drop(r.v); return e; }
 /* of numbers and strings.  (Floats: what Python does with a nan depends on how it sorts) */
 static int cmp_int(const void*,const void*);
 static int cmp_bool(const void*a,const void*b){ return *(const uint8_t*)a-*(const uint8_t*)b; }
@@ -193,8 +214,33 @@ static int own_merge(u64*d,i64 n,int(*less)(u64,u64),int rev){ u64*t=malloc((siz
     if(from!=d) memcpy(d,from,(size_t)n*8); free(t); return 0; }
 static int text_less(u64 a,u64 b){ return n_o_str_cmp((PyObject*)a,(PyObject*)b)<0; }
 static int float_less(u64 a,u64 b){ f64 x,y; memcpy(&x,&a,8); memcpy(&y,&b,8); return x<y; }
+/* Tuples of numbers and strings: the first items that differ count.  own_odd: only Python knows (a nan, a number against a string, an int that is too large) */
+static THREAD int own_odd;
+static int own_order(PyObject*a,PyObject*b){ if(PyUnicode_CheckExact(a)&&PyUnicode_CheckExact(b)) return (int)n_o_str_cmp(a,b);
+    if(PyBytes_CheckExact(a)&&PyBytes_CheckExact(b)){ i64 c=n_bytes_cmp(a,b); return (c>0)-(c<0); }
+    if(PyLong_Check(a)&&PyLong_Check(b)){ Ri x=PyBool_Check(a)?(Ri){0,a==Py_True}:n_o_unbox_int(a),y=PyBool_Check(b)?(Ri){0,b==Py_True}:n_o_unbox_int(b); if(x.e||y.e) own_odd=1; return (x.v>y.v)-(x.v<y.v); }
+    if(PyFloat_CheckExact(a)&&PyFloat_CheckExact(b)){ f64 x=PyFloat_AS_DOUBLE(a),y=PyFloat_AS_DOUBLE(b); if(x!=x||y!=y) own_odd=1; return (x>y)-(x<y); }
+    if(PyTuple_CheckExact(a)&&PyTuple_CheckExact(b)){ i64 n=Py_SIZE(a),m=Py_SIZE(b); for(i64 i=0;i<n&&i<m;i++){ int c=own_order(PyTuple_GET_ITEM(a,i),PyTuple_GET_ITEM(b,i)); if(c||own_odd) return c; } return (n>m)-(n<m); }
+    own_odd=1; return 0; }
+/* A list where that is asked often: next to each object a number that is in the same order as the objects are, except that it may be the same for different ones.  (A tuple: its first item) */
+typedef struct { u64 k; PyObject*o; } Keyed;
+static int own_keyed_kind(PyObject*o){ return PyLong_Check(o)?1:PyFloat_CheckExact(o)?2:PyBytes_CheckExact(o)?3:PyUnicode_CheckExact(o)&&PyUnicode_KIND(o)==1?4:0; }
+static int own_keyed_key(PyObject*o,int kind,u64*k){ if(kind==1){ Ri v=PyBool_Check(o)?(Ri){0,o==Py_True}:n_o_unbox_int(o); *k=(u64)v.v^1ull<<63; return v.e!=0; } if(kind==2){ f64 v=PyFloat_AS_DOUBLE(o)+0.0; if(v!=v) return 1; u64 u; memcpy(&u,&v,8); *k=u>>63?~u:u|1ull<<63; return 0; }
+    const unsigned char*p=kind==3?(const unsigned char*)PyBytes_AS_STRING(o):PyUnicode_DATA(o); i64 n=kind==3?PyBytes_GET_SIZE(o):PyUnicode_GET_LENGTH(o); u64 u=0; if(n>=8){ memcpy(&u,p,8); u=__builtin_bswap64(u); } else for(i64 i=0;i<n;i++) u|=(u64)p[i]<<(56-8*i); *k=u; return 0; }
+INL int keyed_less(Keyed*a,Keyed*b){ return a->k!=b->k?a->k<b->k:own_order(a->o,b->o)<0; }
+/* -> 0: done; 1: this is not such a list */
+static int own_keyed(PyObject**p,i64 n,int rev){ int tuple=PyTuple_CheckExact(p[0]); if(n>PY_SSIZE_T_MAX/64||(tuple&&!Py_SIZE(p[0]))) return 1; int kind=own_keyed_kind(tuple?PyTuple_GET_ITEM(p[0],0):p[0]); if(!kind) return 1; Keyed*d=malloc((size_t)n*2*sizeof*d),*t=d+n,*all=d; if(!d) return 1;
+    int up=1,down=1; for(i64 i=0;i<n;i++){ PyObject*o=p[i]; if(tuple){ if(!PyTuple_CheckExact(o)||!Py_SIZE(o)) goto no; o=PyTuple_GET_ITEM(o,0); } if(own_keyed_kind(o)!=kind||own_keyed_key(o,kind,&d[i].k)) goto no; d[i].o=p[i]; if(i&&(up|down)){ if(d[i].k>d[i-1].k) down=0; else if(d[i].k<d[i-1].k) up=0; else up=down=0; } }
+    if(up|down){ if(up==rev) for(i64 i=0,j=n-1;i<j;i++,j--){ PyObject*x=p[i]; p[i]=p[j]; p[j]=x; } free(all); return 0; }
+#define BEFORE(a,b) (rev?keyed_less(b,a):keyed_less(a,b))
+    for(i64 i=0;i<n;i+=8){ i64 e=i+8<n?i+8:n; for(i64 j=i+1;j<e;j++){ Keyed x=d[j]; i64 k=j; while(k>i&&BEFORE(&x,&d[k-1])){ d[k]=d[k-1]; k--; } d[k]=x; } }
+    for(i64 w=8;w<n;w*=2){ for(i64 i=0;i<n;i+=2*w){ i64 m=i+w<n?i+w:n,e=i+2*w<n?i+2*w:n,a=i,b=m,k=i; while(a<m&&b<e) t[k++]=BEFORE(&d[b],&d[a])?d[b++]:d[a++]; if(a<m) memcpy(t+k,d+a,(size_t)(m-a)*sizeof*d); else if(b<e) memcpy(t+k,d+b,(size_t)(e-b)*sizeof*d); } Keyed*x=d; d=t; t=x; }
+#undef BEFORE
+    if(!own_odd) for(i64 i=0;i<n;i++) p[i]=d[i].o; free(all); return 0;
+no: free(all); return 1; }
+static int tuple_less(u64 a,u64 b){ return own_order((PyObject*)a,(PyObject*)b)<0; }
 static i64 n_o_sort(PyObject*l,i64 rev){ i64 n=Py_SIZE(l); void*d=*own_data(l); if(n<2) return 0;
-    if(own_plain(l)){ PyObject**p=d; for(i64 i=0;i<n;i++) if(!PyUnicode_CheckExact(p[i])) return 1; return own_merge(d,n,text_less,rev!=0); }
+    if(own_plain(l)){ PyObject**p=d; own_odd=0; if(!own_keyed(p,n,rev!=0)) return own_odd; if(PyTuple_CheckExact(p[0])||PyBytes_CheckExact(p[0])){ own_odd=0; return own_merge(d,n,tuple_less,rev!=0)||own_odd; } for(i64 i=0;i<n;i++) if(!PyUnicode_CheckExact(p[i])) return 1; return own_merge(d,n,text_less,rev!=0); }
     char k=((NList*)l)->dt; if(k=='d'){ f64*p=d; for(i64 i=0;i<n;i++) if(p[i]!=p[i]) return 1; return own_merge(d,n,float_less,rev!=0); }      /* (0.0 and -0.0 are equal: their order stays) */
     if(k=='i'){ i64*p=d,u=1,v=1; for(i64 i=1;i<n&&(u|v);i++){ u&=p[i-1]<=p[i]; v&=p[i-1]>=p[i]; } if(u&&!rev||v&&rev) return 0; if(u||v){ own_reverse(l); return 0; } qsort(d,(size_t)n,8,cmp_int); } else qsort(d,(size_t)n,1,cmp_bool); if(rev) own_reverse(l); return 0; }
 static Ro n_o_to_list(PyObject*o,i64 kind){ return own_list(o)&&kind==(own_plain(o)?'O':((NList*)o)->dt)?n_o_slice(o,0,0,1,0):BAD(Ro); }
@@ -202,8 +248,36 @@ static i64 n_o_list_del(PyObject*l,i64 i){ i64 n=Py_SIZE(l),z=own_size(l); char*
 static Ri n_o_list_insert(PyObject*l,i64 i){ i64 n=Py_SIZE(l),z=own_size(l); if(i<0){ i+=n; if(i<0) i=0; } if(i>n) i=n; if(n==*own_cap(l)&&n_o_list_grow(l)) return BAD(Ri); char*d=*own_data(l); memmove(d+(i+1)*z,d+i*z,(size_t)((n-i)*z)); ((PyVarObject*)l)->ob_size=n+1; return (Ri){0,i}; }
 static Ri n_o_list_find(PyObject*l,PyObject*x,i64 how){ if(!own_plain(l)) return BAD(Ri); PyObject**p=*own_data(l); for(i64 i=0;i<Py_SIZE(l);i++){ int r=own_same(p[i],x); if(r<0) return BAD(Ri); if(r) return (Ri){0,i}; } return how?BAD(Ri):(Ri){0,-1}; }
 static Ri n_o_list_count(PyObject*l,PyObject*x){ if(!own_plain(l)) return BAD(Ri); i64 k=0; PyObject**p=*own_data(l); for(i64 i=0;i<Py_SIZE(l);i++){ int r=own_same(p[i],x); if(r<0) return BAD(Ri); k+=r; } return (Ri){0,k}; }
+/* fmt % x, with %[-0+ ][width][.digits] and one of d i s f F e x X o % (theorems/threads.py, PERCENT, has the same): each piece is what format gives for a spec like it */
+static Ro own_percent_any(PyObject*fmt,PyObject*x){ enum { MANY=64 }; Txt f=txt(fmt); PyObject*made[MANY]; struct { i64 a,b; PyObject*o; } part[2*MANY+2]; int np=0,nm=0; i64 total=0,used=0,from=0,i=0; Py_UCS4 top=PyUnicode_MAX_CHAR_VALUE(fmt);
+    int many=PyTuple_CheckExact(x); i64 have=many?Py_SIZE(x):1; PyObject*r=NULL;
+    while(i<f.n){ if(at(f,i)!='%'){ i++; continue; } if(np+3>2*MANY||nm==MANY) goto out; if(i>from){ part[np].a=from; part[np].b=i; part[np++].o=NULL; total+=i-from; } i++; int left=0,zero=0; char sign=0;
+        for(;i<f.n;i++){ Py_UCS4 c=at(f,i); if(c=='-') left=1; else if(c=='0') zero=1; else if(c=='+'||c==' '){ if(sign!='+') sign=(char)c; } else break; }
+        i64 w=0,prec=-1; for(;i<f.n&&a_digit(at(f,i));i++) if((w=w*10+at(f,i)-'0')>1000000) goto out; if(i<f.n&&at(f,i)=='.'){ prec=0; for(i++;i<f.n&&a_digit(at(f,i));i++) if((prec=prec*10+at(f,i)-'0')>300) goto out; } if(i>=f.n) goto out;
+        char ty=at(f,i)<128?(char)at(f,i):0; if(ty=='%'){ if(at(f,i-1)!='%') goto out; part[np].a=i; part[np].b=i+1; part[np++].o=NULL; total++; from=++i; continue; } if(used>=have) goto out; i++; from=i;
+        PyObject*v=many?PyTuple_GET_ITEM(x,used):x,*text=NULL; used++; if(ty=='i') ty='d'; int whole=ty=='d'||ty=='x'||ty=='X'||ty=='o'; char b[64]; int n=0;
+        if(ty=='s'){ if(zero||sign) goto out; if(!PyUnicode_CheckExact(v)){ if(!PyLong_Check(v)&&!PyFloat_CheckExact(v)) goto out; Ro q=n_o_repr(v); if(q.e) goto out; v=text=q.v; } }
+        else if(whole?!PyLong_CheckExact(v)||prec>=0:(ty!='f'&&ty!='F'&&ty!='e')||(!PyFloat_CheckExact(v)&&!PyLong_CheckExact(v))) goto out;
+        if(left) b[n++]='<'; else if(!zero||ty=='s') b[n++]='>'; if(sign) b[n++]=sign; if(zero&&!left) b[n++]='0'; if(w) n+=snprintf(b+n,24,"%lld",(long long)w); if(prec>=0) n+=snprintf(b+n,24,".%lld",(long long)prec); b[n++]=ty;
+        PyObject*spec=own_ascii(b,n); Ro q=spec?n_o_format(v,spec):BAD(Ro); n_o_drop(spec); n_o_drop(text); if(q.e) goto out; made[nm++]=q.v; part[np].o=q.v; part[np].a=0; part[np].b=PyUnicode_GET_LENGTH(q.v); total+=part[np++].b; Py_UCS4 m=PyUnicode_MAX_CHAR_VALUE(q.v); if(m>top) top=m; }
+    if(i>from){ part[np].a=from; part[np].b=i; part[np++].o=NULL; total+=i-from; } if(used!=have) goto out;
+    r=own_str(total,top); if(r) for(i64 k=0,to=0;k<np;k++){ own_paste(r,to,part[k].o?txt(part[k].o):f,part[k].a,part[k].b); to+=part[k].b-part[k].a; } r=own_tight(r);
+out: while(nm) n_o_drop(made[--nm]); return given_(r); }
+/* the same for what is most common: only ASCII, and ints, strings and floats with %f.  Everything else: own_percent_any */
+static int own_more(char**b,i64*cap,i64 n,char*few){ if(n<=*cap) return 0; i64 c=2*n; char*q=*b==few?malloc((size_t)c):realloc(*b,(size_t)c); if(!q) return 1; if(*b==few) memcpy(q,few,(size_t)*cap); *b=q; *cap=c; return 0; }
+static Ro own_percent(PyObject*fmt,PyObject*x){ if(!PyUnicode_IS_ASCII(fmt)) return own_percent_any(fmt,x); const char*f=PyUnicode_DATA(fmt); i64 fn=PyUnicode_GET_LENGTH(fmt),i=0,used=0,o=0,cap=400; char few[400],*b=few; int many=PyTuple_CheckExact(x); i64 have=many?Py_SIZE(x):1; Ro r;
+    while(i<fn){ i64 j=i; while(j<fn&&f[j]!='%') j++; if(own_more(&b,&cap,o+j-i+40,few)) goto other; memcpy(b+o,f+i,(size_t)(j-i)); o+=j-i; i=j; if(i==fn) break; i++; if(i<fn&&f[i]=='%'){ b[o++]='%'; i++; continue; }
+        int left=0,zero=0; char sign=0; for(;i<fn;i++){ if(f[i]=='-') left=1; else if(f[i]=='0') zero=1; else if(f[i]=='+'||f[i]==' '){ if(sign!='+') sign=f[i]; } else break; }
+        i64 w=0,prec=-1; for(;i<fn&&a_digit((Py_UCS1)f[i]);i++) if((w=w*10+f[i]-'0')>100000) goto other; if(i<fn&&f[i]=='.'){ prec=0; for(i++;i<fn&&a_digit((Py_UCS1)f[i]);i++) if((prec=prec*10+f[i]-'0')>15) goto other; } if(i>=fn||used>=have) goto other;
+        char ty=f[i++],d[80]; PyObject*v=many?PyTuple_GET_ITEM(x,used):x; used++; const char*t=d; i64 n; int neg=0;
+        if(ty=='s'&&PyUnicode_CheckExact(v)){ if(!PyUnicode_IS_ASCII(v)||zero||sign) goto other; t=PyUnicode_DATA(v); n=PyUnicode_GET_LENGTH(v); if(prec>=0&&prec<n) n=prec; }
+        else if((ty=='d'||ty=='i'||(ty=='s'&&!zero&&!sign))&&prec<0&&PyLong_CheckExact(v)){ Ri q=n_o_unbox_int(v); if(q.e) goto other; int k=own_decimal(d,q.v); neg=d[k]=='-'; t=d+k+neg; n=20-k-neg; }
+        else if(ty=='f'&&PyFloat_CheckExact(v)){ f64 y=PyFloat_AS_DOUBLE(v); neg=signbit(y)!=0; int k=own_fixed(d,neg?-y:y,prec<0?6:prec); if(k<0) goto other; n=k; } else goto other;
+        char sg=neg?'-':sign; i64 whole=n+(sg!=0),pad=w>whole?w-whole:0; if(own_more(&b,&cap,o+whole+pad+40,few)) goto other; char*p=b+o; o+=whole+pad; if(pad&&!left&&!zero){ memset(p,' ',(size_t)pad); p+=pad; pad=0; } if(sg) *p++=sg; if(pad&&!left){ memset(p,'0',(size_t)pad); p+=pad; pad=0; } memcpy(p,t,(size_t)n); if(pad) memset(p+n,' ',(size_t)pad); }
+    if(used!=have) goto other; r=given_(own_ascii(b,o)); if(b!=few) free(b); return r;
+other: if(b!=few) free(b); return own_percent_any(fmt,x); }
 /* a + b and a * b of strings and lists (the numbers of n_binop) */
-static Ro n_o_binop(i64 k,PyObject*a,PyObject*b){ if(Py_TYPE(a)==&PySet_Type||Py_TYPE(a)==&PyFrozenSet_Type) return own_set_op(k,a,b); if(k==0||k==7){ if(PyUnicode_CheckExact(a)&&PyUnicode_CheckExact(b)){ own_keep(a); return n_o_str_cat(a,b); } if(k||!own_list(a)||Py_TYPE(a)!=Py_TYPE(b)) return BAD(Ro); Ro r=n_o_slice(a,0,0,1,0); return r.e||n_o_extend(r.v,b)?BAD(Ro):r; }
-    if(k==2||k==9){ if(PyLong_CheckExact(a)){ PyObject*t=a; a=b; b=t; if(k==9) return BAD(Ro); } Ri v=n_o_unbox_int(b); if(v.e) return BAD(Ro); if(own_list(a)) return k==2?n_o_list_repeat(a,v.v):BAD(Ro); if(!PyUnicode_CheckExact(a)) return BAD(Ro);
+static Ro n_o_binop(i64 k,PyObject*a,PyObject*b){ if(k==3) return PyUnicode_CheckExact(a)?own_percent(a,b):BAD(Ro); if(Py_TYPE(a)==&PySet_Type||Py_TYPE(a)==&PyFrozenSet_Type) return own_set_op(k,a,b); if(k==0||k==7){ if(PyUnicode_CheckExact(a)&&PyUnicode_CheckExact(b)){ own_keep(a); return n_o_str_cat(a,b); } if(PyBytes_CheckExact(a)&&PyBytes_CheckExact(b)) return own_bytes_cat(a,b); if(k||!own_list(a)||Py_TYPE(a)!=Py_TYPE(b)) return BAD(Ro); Ro r=n_o_slice(a,0,0,1,0); return r.e||n_o_extend(r.v,b)?BAD(Ro):r; }
+    if(k==2||k==9){ if(PyLong_CheckExact(a)){ PyObject*t=a; a=b; b=t; if(k==9) return BAD(Ro); } Ri v=n_o_unbox_int(b); if(v.e) return BAD(Ro); if(own_list(a)) return k==2?n_o_list_repeat(a,v.v):BAD(Ro); if(PyBytes_CheckExact(a)) return own_bytes_times(a,v.v); if(!PyUnicode_CheckExact(a)) return BAD(Ro);
         Txt t=txt(a); i64 z; if(v.v<=0||!t.n) return given_(own_str(0,0)); if(v.v==1){ own_keep(a); return (Ro){0,a}; } if(__builtin_mul_overflow(t.n,v.v,&z)) return BAD(Ro); PyObject*r=own_str(z,PyUnicode_MAX_CHAR_VALUE(a)); if(!r) return BAD(Ro); for(i64 i=0;i<v.v;i++) own_paste(r,i*t.n,t,0,t.n); return (Ro){0,r}; }
     return BAD(Ro); }

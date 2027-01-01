@@ -97,7 +97,7 @@ static Ri c_q_f2i(f64 x){ return x>=-0x1p63&&x<0x1p63?(Ri){0,(i64)x}:BAD(Ri); }
 
 /* Functions of numbers only, which run without the GIL if Python has other threads (free.py).  Another thread may then keep it for 5 ms, so that it must be worth it:
    gil_last has how long each function took lately (0: it has not run). */
-enum { GIL_SITES=4096, GIL_WORTH=100000 };
+enum { GIL_SITES=4096, GIL_WORTH=100000, GIL_PUTS=16 };
 static i64 gil_last[GIL_SITES],gil_runs; static __thread PyThreadState*gil_state; static __thread i64 gil_since;
 static int gil_alone(void){ PyThreadState*t=PyInterpreterState_ThreadHead(PyInterpreterState_Get()); return !t||!PyThreadState_Next(t); }
 /* -> 0: it keeps the GIL; or when it let go of it */
@@ -127,8 +127,14 @@ static void c_gil_take(i64 k,i64 since){ k&=GIL_SITES-1; i64 t=par_now()-since; 
 static void gil_rarely(i64 k){ if(gil_fails[k]<12) gil_fails[k]+=2; gil_skip[k]=1<<gil_fails[k]; }
 static void c_gil_undo(void){ own_end(); if(solo) gil_rarely(solo_site); gil_since=par_now(); }      /* (it would cost too much to copy what it is given) */
 /* like gil_take, when the call has made an object: -> the same as an object of Python.  An argument itself, which the caller still has, is that and no copy */
-static Ro n_gil_give(i64 k,i64 since,PyObject*o){ k&=GIL_SITES-1; i64 t=par_now()-since; if(!solo) PyEval_RestoreThread(gil_state); gil_done=1; gil_note(k,t); stack_here(); PyObject*r=NULL; for(int i=0;i<own_tops;i++) if(own_top[i].copy==o) r=Py_NewRef(own_top[i].of);
-    i64 at=par_now(); own_forget(); if(!r) r=own_give(o,0); own_end(); if(!r) PyErr_Clear(); if(solo) solo_over(k);
+/* (several results: gil_put says all but the last before, and gil_got has what became of them.  Made together, an object that is in two of them is one afterwards, too) */
+static __thread PyObject*gil_puts[GIL_PUTS]; static __thread int gil_nputs;
+static void c_gil_put(i64 i,PyObject*o){ gil_puts[i]=o; gil_nputs=(int)i+1; }
+static PyObject*c_gil_got(i64 i){ return gil_puts[i]; }
+static PyObject*gil_make(PyObject*o){ for(int i=0;i<own_tops;i++) if(own_top[i].copy==o) return Py_NewRef(own_top[i].of); return own_give(o,0); }
+static Ro n_gil_give(i64 k,i64 since,PyObject*o){ k&=GIL_SITES-1; i64 t=par_now()-since; if(!solo) PyEval_RestoreThread(gil_state); gil_done=1; gil_note(k,t); stack_here(); PyObject*r=NULL;
+    i64 at=par_now(); own_forget(); int n=0,all=gil_nputs; gil_nputs=0; while(n<all&&(r=gil_make(gil_puts[n]))) gil_puts[n++]=r;
+    r=n==all?gil_make(o):NULL; if(!r) while(n) Py_DECREF(gil_puts[--n]); own_end(); if(!r) PyErr_Clear(); if(solo) solo_over(k);
     if(!gil_always&&5*(par_now()-at)>t) gil_rarely(k); else if(gil_fails[k]) gil_fails[k]--;      /* (most of the work is to make the objects, for which the threads wait for each other: then it had better keep the GIL) */
     return (Ro){!r,r}; }
 static void c_gil_kept(i64 k){ int own=k>=SOLO; k&=GIL_SITES-1; if(gil_done){ gil_done=0; gil_again++; gil_rarely(k); } if(gil_since){ i64 t=par_now()-gil_since; gil_note(k,t); if(own) time_note(&plain_ns[k],t); } }

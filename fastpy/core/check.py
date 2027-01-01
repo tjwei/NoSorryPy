@@ -30,7 +30,7 @@ STR_METHODS = {**dict.fromkeys("upper lower title capitalize casefold swapcase".
 BYTES_METHODS = {**dict.fromkeys("upper lower title capitalize swapcase".split(), ("", BYTES)), **dict.fromkeys(FLAGS[0].split(), ("", BOOL)),
                  **dict.fromkeys(("strip", "lstrip", "rstrip"), ("|y", BYTES)), **dict.fromkeys(("startswith", "endswith"), ("y|ii", BOOL)),
                  **dict.fromkeys("find rfind index rindex count".split(), ("Y|ii", INT)), "replace": ("yy|i", BYTES), "zfill": ("i", BYTES),
-                 **dict.fromkeys(("ljust", "rjust", "center"), ("i|y", BYTES)), **dict.fromkeys(("split", "rsplit"), ("|yi", ("list", BYTES))), "decode": ("|ss", STR), "hex": ("", STR)}
+                 **dict.fromkeys(("ljust", "rjust", "center"), ("i|y", BYTES)), **dict.fromkeys(("split", "rsplit"), ("|yi", ("list", BYTES))), "decode": ("|ss", STR), "hex": ("", STR), "join": ("J", BYTES)}
 LIST_METHODS = {"append": ("T", NONE), "pop": ("|i", "T"), "insert": ("iT", NONE), "extend": ("*", NONE), "remove": ("T", NONE), "index": ("T", INT), "count": ("T", INT),
                 "reverse": ("", NONE), "sort": ("", NONE), "clear": ("", NONE), "copy": ("", "self")}
 DICT_METHODS = {"get": ("K|V", "V"), "pop": ("K|V", "V"), "setdefault": ("KV", "V"), "clear": ("", NONE), "copy": ("", "self"), "update": ("=", NONE)}
@@ -539,6 +539,11 @@ class Class:
 
     def depth(self):
         return sum(1 for _ in self.mro()) - 1
+
+
+def least(e):
+    """-9223372036854775808, which fits, though it is written as minus a number that does not"""
+    return isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub) and isinstance(e.operand, ast.Constant) and type(e.operand.value) is int and e.operand.value == 2**63
 
 
 class Maps(ast.NodeTransformer):
@@ -2269,6 +2274,8 @@ class Checker:
         if isinstance(e.op, ast.Not):
             self.cond(e.operand)
             return BOOL
+        if least(e):
+            return INT
         t = self.plain(self.expr(e.operand))
         if t is None:
             return None
@@ -3087,6 +3094,8 @@ class Checker:
         if spec and spec[0] == "**":                 # any number of them.  (Python takes the items of the second one when it is done with the first, and a dict as it is by then)
             late = any(isinstance(a, ast.GeneratorExp) or isinstance(a, ast.Call) and isinstance(a.func, ast.Name) and a.func.id in ("map", "filter", "zip", "enumerate", "reversed", "iter") or k and any(isinstance(n, (ast.NamedExpr, ast.Await, ast.Yield, ast.YieldFrom, ast.GeneratorExp)) or isinstance(n, ast.Call) and not (isinstance(n.func, ast.Name) and n.func.id in ("list", "tuple", "set", "frozenset", "dict", "sorted", "range", "len", "str")) for n in ast.walk(a)) for k, a in enumerate(e.args))
             spec = None if late and len(e.args) > 1 else ("*" * len(e.args), spec[1])
+        if name == "join" and t == BYTES and len(e.args) == 1 and (self.m.exact and isinstance(e.args[0], ast.GeneratorExp) or self.item(e.args[0]) != BYTES):
+            spec = None                              # (Python's own join knows what to do with them)
         if spec is None or name in ("sort",) and [k.arg for k in e.keywords] not in ([], ["reverse"]) or name != "sort" and e.keywords:
             if (name, head(t)) == ("format", STR) or (name, t) == ("format", CHAR):
                 if not e.keywords:
@@ -3110,7 +3119,7 @@ class Checker:
         wants = {"s": STR, "y": BYTES, "i": INT, "b": BOOL, "T": part(1), "K": part(1), "V": part(2), "=": t}
         got = []
         for c, a in zip(need + more, e.args):
-            if c in "S*":
+            if c in "SJ*":
                 x = self.item(a)
                 if c == "S":
                     if self.m.exact and x is not None and not isinstance(a, ast.GeneratorExp) and self.m.plain_item(a, x):
@@ -3118,6 +3127,8 @@ class Checker:
                     else:
                         self.m.loose_joins.discard(id(a))
                         self.fits(x, STR, a, "join needs items that are")
+                elif c == "J":
+                    self.fits(x, BYTES, a, "join needs items that are")
                 elif x is not None:
                     self.elements(a, t, f_value(e))
                 got.append(x)

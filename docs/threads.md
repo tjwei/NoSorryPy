@@ -70,12 +70,12 @@ print(count([1, 5, 9], 6))
 
 | | Allowed |
 |---|---|
-| Take | numbers, `str`, `buffer`, and `list`, `dict`, `set`, `frozenset`, `tuple` and `@native` objects made of these (or `None`), **if it only reads them** |
-| Make and change | its own `list`, `dict`, `set` (with operators such as `\|` and `&`, `update`, `pop` and the rest), `frozenset`, `tuple`, `str` and `@native` objects |
+| Take | numbers, `str`, `bytes`, `buffer`, and `list`, `dict`, `set`, `frozenset`, `tuple` and `@native` objects made of these (or `None`), **if it only reads them** |
+| Make and change | its own `list`, `dict`, `set` (with operators such as `\|` and `&`, `update`, `pop` and the rest), `frozenset`, `tuple`, `str`, `bytes` and `@native` objects; sort them, assign to slices, format with f-strings or `%` |
 | Call | other `@native` functions that keep to the same rules, also itself |
-| Return | numbers, `str`, and what it has made itself |
+| Return | numbers, `str`, `bytes`, and what it has made itself; also several of them, `return total, names` |
 
-Not yet, so that the GIL stays: changing an argument, variables of the module, methods of `bytes`, `%` formatting, `None` inside a set or inside tuples of a list, sorting tuples, functions without types.
+Not yet, so that the GIL stays: changing an argument, variables of the module, `bytearray`, a `key=` for sorting, `%` with a format that is not a constant, encodings other than UTF-8, functions without types.
 
 **Another thread may change the argument meanwhile.** The function still sees it as it was at one moment: it works on a copy, which is made before the GIL is released.
 

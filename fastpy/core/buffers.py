@@ -28,7 +28,7 @@ def wanted(f):
     """Does f have a parameter of a type buffer[...]?"""
     a, g = getattr(f, "__annotate__", None), f.__globals__
     names = [n for t in f.__annotations__.values() for n in re.findall(r"\w+", str(t))] if a is None else names_in(a.__code__)
-    return any(n == "buffer" or fastpy.buffer in (g.get(n), getattr(g.get(n), "__origin__", None)) for n in names)
+    return any(n == "buffer" or fastpy.buffer is g.get(n) or fastpy.buffer is getattr(g.get(n), "__origin__", None) for n in names)
 
 
 def is_native(d):

@@ -93,7 +93,7 @@ def resolve_unbound(f, report):
 
 
 PURE_RT = {"plain", "traceback", "cmp_if", "math", "pow_i", "pow_f", "shl", "fdiv_floor", "fmod", "truediv", "f2i", "math2", "round_to", "round", "raise_text", "exc_raise", "exc_again", "exc_same", "exc_match", "exc_catch", "exc_handled", "exc_handle", "gave_up", "bad_type", "key_error", "key_error_i",
-           "str_eq", "str_cmp", "bytes_cmp", "str_has", "char_in", "ord", "find_int", "find_float", "set_len", "rest_len"}
+           "str_eq", "str_cmp", "bytes_cmp", "bytes_has", "byte_in", "str_has", "char_in", "ord", "find_int", "find_float", "set_len", "rest_len"}
 MIN, MAX = -2**63, 2**63 - 1
 TOP, LEN = (MIN, MAX), (0, 2**48)                      # LEN: nothing in memory has more items than there are addresses
 STEP, FAR = 16, 2**58                                # adding at most STEP at a time, FAR takes many years to reach
@@ -1202,9 +1202,9 @@ def fill_sets(f):
         if len(bare) == n:
             break
     for b in f.blocks:
-        out, done, give = [], set(), {i.args[2].n for i in b.ins if i.op == "rt" and i.mode == "gil_give"}        # (gil_give completes it)
+        out, done, give = [], set(), {i.args[-1].n for i in b.ins if i.op == "rt" and i.mode in ("gil_give", "gil_put")}        # (gil_give completes it)
         for i in [*b.ins, b.term]:
-            if not (i.op == "copy" and i.dst.n in give or i.op in ("store", "retain", "release", "call", "same") or i.op == "rt" and i.mode.removeprefix("o_")[:3] == "fs_" or i.op == "rt" and i.mode in ("o_drop", "gil_give") or i.op == "copy" and i.dst.ty == FS or i.op == "ret" and not f.entry):
+            if not (i.op == "copy" and i.dst.n in give or i.op in ("store", "retain", "release", "call", "same") or i.op == "rt" and i.mode.removeprefix("o_")[:3] == "fs_" or i.op == "rt" and i.mode in ("o_drop", "gil_give", "gil_put") or i.op == "copy" and i.dst.ty == FS or i.op == "ret" and not f.entry):
                 for a in {y.n: y for x in i.args for y in (x if isinstance(x, tuple) else (x,)) if isinstance(y, Temp) and y.n in temps}.values():
                     if a.n not in done:
                         done.add(a.n)

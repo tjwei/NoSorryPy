@@ -1559,7 +1559,49 @@ for k in (0,1):
     for x in (a(),b(k),c(k),c(k+2),d(k),e(k)): print(x)
 '''
 
-PROGRAMS = [("ordinary", BODY, 1), ("chains", CHAINS, 0), ("walrus", WALRUS, 0), ("inner", INNER, 0), ("methods", METHODS, 0), ("globals", GLOBALS, 0), ("cases", CASES, 0), ("mixed", MIXED, 0), ("caught", CAUGHT, 0), ("escapes", ESCAPES, 0), ("untyped", UNTYPED, -3), ("wrapped", WRAPPED, 0), ("results", RESULTS, 0), ("same", SAME, 0), ("forms", FORMS, -90), ("builtins", BUILTINS, 0), ("attributes", ATTRIBUTES, 0), ("nothing", NOTHING, 0), ("varied", VARIED, 0), ("swapped", SWAPPED, 0), ("frames", FRAMES, 0), ("ends", ENDS, 2), ("nones", NONES, 0), ("places", PLACES, 0), ("items", ITEMS, 0), ("middle", MIDDLE, 0), ("values", VALUES, 0), ("announced", ANNOUNCED, 0)]           # (name, text, how many of the functions stay in Python)
+# the smallest int of 64 bits, which is written as minus a number that is too large, and bytes
+LEAST = '''@native
+def a(x: int) -> int: return x ^ -9223372036854775808
+@native
+def b(x: int) -> bool: return x == -9223372036854775808 or -9223372036854775808 < x
+@native
+def c(xs: list[int]) -> int: return xs[-9223372036854775808]
+@native
+def d(x): return x + -9223372036854775808
+@native
+def e(x: int) -> int: return -9223372036854775808 // x
+@native
+def f(x: int) -> int: return - -9223372036854775808 + x
+@native
+def g(x): return -9223372036854775809, -9223372036854775808, 9223372036854775808, [-9223372036854775808], x
+@native
+def h(x: int) -> list[int]: return [1, 2, 3][-9223372036854775808:x]
+@native
+def i(x: int): return x & - -9223372036854775808, x % - -9223372036854775808, x + - -9223372036854775808, x * -9223372036854775808
+@native
+def j(b: bytes, c: object): return c in b
+@native
+def k(xs: list[int]) -> bytes: return bytes(xs)
+@native
+def l(b: bytes, n: int) -> bool: return n in b
+@native
+def m(b: bytes, c: bytes) -> tuple[bytes, bool, bytes]: return b + c, b in c, c.join([b, c])
+@native
+def n(b: bytes, xs: object): return b.join(xs)
+@native
+def o(xs: list[int]) -> bytes: return b"-".join([bytes([x & 255]) for x in xs if x])
+def t(f, *a):
+    try: print(f.__name__, f(*a))
+    except Exception as e: print(f.__name__, type(e).__name__, e)
+for x in (0, 1, -1, 5, -5, 2**63 - 1, -2**63, 2**63):
+    for u in (a, b, d, e, f, g, h, i): t(u, x)
+t(c, [1])
+for x in (b"", b"a", b"abc", 97, 300, -1, "a", None, bytearray(b"b")): t(j, b"abc", x); t(l, b"abc", x); t(m, b"ab", x)
+for x in ([], [1], [1, 255], [256], [-1], [2**70], [0, 97, 98]): t(k, x); t(o, x)
+for x in ([], [b"a"], [b"a", b"b"], ["a"], [1], None, (b"x", b"y"), (y for y in (b"1", b"2")), [b"a", bytearray(b"c")]): t(n, b", ", x)
+'''
+
+PROGRAMS = [("least", LEAST, 0), ("ordinary", BODY, 1), ("chains", CHAINS, 0), ("walrus", WALRUS, 0), ("inner", INNER, 0), ("methods", METHODS, 0), ("globals", GLOBALS, 0), ("cases", CASES, 0), ("mixed", MIXED, 0), ("caught", CAUGHT, 0), ("escapes", ESCAPES, 0), ("untyped", UNTYPED, -3), ("wrapped", WRAPPED, 0), ("results", RESULTS, 0), ("same", SAME, 0), ("forms", FORMS, -90), ("builtins", BUILTINS, 0), ("attributes", ATTRIBUTES, 0), ("nothing", NOTHING, 0), ("varied", VARIED, 0), ("swapped", SWAPPED, 0), ("frames", FRAMES, 0), ("ends", ENDS, 2), ("nones", NONES, 0), ("places", PLACES, 0), ("items", ITEMS, 0), ("middle", MIDDLE, 0), ("values", VALUES, 0), ("announced", ANNOUNCED, 0)]           # (name, text, how many of the functions stay in Python)
 
 
 def run(title, text, stay):

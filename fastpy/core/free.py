@@ -8,13 +8,13 @@ then nothing has left the call, and the ordinary function runs with the GIL and 
 Letting go of the GIL is only worth it if it takes long enough: another thread may keep it for 5 ms.  So rt_par.c remembers how long the function took the last time."""
 import zlib
 
-from .ir import BOOL, INT, NONE, OBJ, Block, Const, Func, Instr, is_buf, is_ref
+from .ir import BOOL, INT, NONE, OBJ, Block, Const, Func, Instr, head, is_buf, is_ref
 from .parallel import Quiet
 
 SITES, SOLO = 4096, 1 << 20                                         # (rt_par.c)
 
 
-HEAVY = {"sort", "to_list", "slice", "extend", "list_repeat", "binop", "list_find", "list_count", "find_int", "find_float", "dict_copy", "dict_update", "set_copy", "frozen_new", "fs_op", "fs_cmp", "rich"}
+HEAVY = {"sort", "bytes_has", "byte_in", "bytes_of", "set_slice", "set_part", "slice_two", "set_two", "to_list", "slice", "extend", "list_repeat", "binop", "list_find", "list_count", "find_int", "find_float", "dict_copy", "dict_update", "set_copy", "frozen_new", "fs_op", "fs_cmp", "rich"}
 
 
 def long(f):
@@ -45,8 +45,8 @@ def free(funcs, names, classes, key="", table=None):
     from . import region
     done, new, why, reads = [], {}, {}, set()
     table = {} if table is None else table
-    texts = {k: key for key, k in table.items() if key[:2] == ("const", "str")}
-    fixed = {k: lambda k=k: table.setdefault(("fixed", "str", texts[k][2]), len(table)) for k in texts}
+    texts = {k: key for key, k in table.items() if key[:2] in (("const", "str"), ("const", "bytes"))}
+    fixed = {k: lambda k=k: table.setdefault(("fixed", texts[k][1], texts[k][2]), len(table)) for k in texts}
     for n in names:
         e = funcs.get(n + "$entry")
         if funcs.get(n) is None or e is None or not funcs[n].blocks:
@@ -131,7 +131,10 @@ def either(f, n, site):
     given = [x for x, t in f.params if is_ref(t) or is_buf(t)]
     ask, go, back, failed, plain, bad, undo = (Block(x, cold=x in ("failed", "bad", "undo")) for x in ("ask", "go", "back", "failed", "plain", "bad", "undo"))
     w.locals["$since"] = INT
-    if f.ret != NONE:
+    several = f.ret[1:] if head(f.ret) == "rec" else ()
+    for k, t in enumerate(several):
+        w.locals[f"$got{k}"] = t
+    if f.ret != NONE and not several:
         w.locals["$got"] = f.ret
 
     def emit(b, op, args, ty, mode=None, err=None):
@@ -155,7 +158,19 @@ def either(f, n, site):
         emit(undo, "rt", [], NONE, "gil_undo")
         undo.term = Instr("br", [plain])
     r = emit(go, "call", [copies.get(x) or load(go, x) for x, _ in f.params], f.ret, n + "$o", failed)
-    if r is not None and is_ref(f.ret):              # Python makes it anew, when this thread has the GIL again
+    parts = [emit(go, "part", [r], t, k) for k, t in enumerate(several)]
+    refs = [k for k, t in enumerate(several) if is_ref(t)]
+    if refs:                                         # (numbers need nothing)
+        for j, k in enumerate(refs[:-1]):
+            emit(go, "rt", [Const(j, INT), emit(go, "copy", [parts[k]], OBJ)], NONE, "gil_put")
+        x = emit(go, "rt", [Const(site, INT), load(go, "$since"), emit(go, "copy", [parts[refs[-1]]], OBJ)], OBJ, "gil_give", plain)
+        for j, k in enumerate(refs):
+            parts[k] = emit(go, "copy", [x if j == len(refs) - 1 else emit(go, "rt", [Const(j, INT)], OBJ, "gil_got")], several[k])
+        go.term = Instr("ret", parts)
+    elif several:
+        for k, a in enumerate(parts):
+            emit(go, "store", [a], NONE, f"$got{k}")
+    elif r is not None and is_ref(f.ret):              # Python makes it anew, when this thread has the GIL again
         x = emit(go, "rt", [Const(site, INT), load(go, "$since"), emit(go, "copy", [r], OBJ)], OBJ, "gil_give", plain)
         go.term = Instr("ret", [emit(go, "copy", [x], f.ret)])
     elif r is not None:
@@ -163,11 +178,11 @@ def either(f, n, site):
     go.term = go.term or Instr("br", [back])
     for b in (back, failed):
         emit(b, "rt", [Const(site, INT), load(b, "$since")], NONE, "gil_take")
-    back.term = Instr("ret", [Const(None, NONE)] if r is None else [load(back, "$got")])
+    back.term = Instr("ret", [load(back, f"$got{k}") for k in range(len(several))] if several else [Const(None, NONE)] if r is None else [load(back, "$got")])
     failed.term = Instr("br", [plain])
     r = emit(plain, "call", [load(plain, x) for x, _ in f.params], f.ret, n, bad)
     emit(plain, "rt", [Const(site, INT)], NONE, "gil_kept")
-    plain.term = Instr("ret", [Const(None, NONE)] if r is None else [r])
+    plain.term = Instr("ret", [emit(plain, "part", [r], t, k) for k, t in enumerate(several)] if several else [Const(None, NONE)] if r is None else [r])
     bad.term = Instr("reterr", [])
     w.blocks = [ask, go, back, failed, plain, bad, *([undo] if given else [])]
     return w

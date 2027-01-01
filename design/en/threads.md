@@ -53,6 +53,17 @@ Text processing (same day, measured while the machine was idle; 8 pieces of work
 | Lay out a 100 thousand line table with f-strings and then `join` | 223 | 113 | 61 | 34 | 6.5 | 270 | 332 |
 | Split 30 thousand lines of numbers and sum, returns `list[int]` | 83 | 42 | 25 | 14 | 5.8 | 69 | 106 |
 
+`bytes`, `%`, sorting tuples, several results (2027-01-02, measured while the machine was idle; milliseconds per call, 16 calls):
+
+| Program | 1 | 2 | 4 | 8 | Times as fast with 8 | Without releasing the GIL | Standard CPython |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| Log of a server in `bytes`, returns `tuple[int, dict, list[tuple]]` | 17.7 | 9.7 | 5.4 | 2.8 | 6.4 | 19 | 27 |
+| 150 thousand lines with `"%6d %-8s %10.3f"` | 14.9 | 8.2 | 4.7 | 2.4 | 6.2 | 28 | 32 |
+| CRC-32 of `bytes`, bit by bit | 1.6 | 0.9 | 0.5 | 0.26 | 6.2 | 1.6 | 107 |
+| Sort 200 thousand `(float, int)` | 33 | 20 | 11 | 6.2 | 5.3 | 84 | 121 |
+
+The first version of `%` and of sorting tuples also became 4 to 6 times as fast with 8 threads, but with one thread took 58 and 127 ms: slower than with the GIL. Comparing 1 with 8 threads does not show that; the column without releasing does. Now `%` writes straight into one buffer, and works out the digits of `%.3f` exactly with 128-bit integers; sorting keeps the first item of each tuple next to it as a number.
+
 A program that groups work by key (same day, `dict[str, list[int]]`, 200 thousand words): 42 ms with 1 thread, 21 ms with 8, only 2 times as fast, because copying the received `list[str]` must hold the GIL. The version that returns more than sixty thousand small objects does not get faster at all, so it now automatically switches to not releasing (see section four).
 
 With only one thread, the version that releases the GIL is in some cases 10% to 25% slower: it additionally copies the arguments and makes the results into Python objects.
@@ -105,8 +116,10 @@ When it cannot be proved, it states the reason and line number, for example `it 
 ## 3. Private objects currently recognised
 
 - Numbers.
-- A `list` whose elements are numbers, and a `list` of such `list`s (any number of levels). Usable operations: creation, `[x] * n`, list comprehensions, reading and writing elements, `append`, `extend`, `insert`, `pop`, `del`, `len`, slicing, `+`, `sort`, `reverse`, `index`, `count`.
-- `str`: taking characters, slicing, `+`, `+=`, comparison, `in`, `ord`, `chr`, `str()`, `repr()`, `int()`, `float()`, f-strings, about 40 methods such as `split`, `join`, `replace`, `strip`, `find`, `lower`. A `list` whose elements are `str` also works.
+- A `list` whose elements are numbers, and a `list` of such `list`s (any number of levels). Usable operations: creation, `[x] * n`, list comprehensions, reading and writing elements, `append`, `extend`, `insert`, `pop`, `del`, `len`, slicing, assigning to and deleting slices, `+`, `sort`, `reverse`, `index`, `count`. Also lists of tuples can be sorted.
+- `str`: taking characters, slicing, `+`, `+=`, comparison, `in`, `ord`, `chr`, `str()`, `repr()`, `int()`, `float()`, f-strings, about 40 methods such as `split`, `join`, `replace`, `strip`, `find`, `lower`. A `list` whose elements are `str` also works. `%` with a constant format and `d i s f F e x X o %`.
+- `bytes` (`rt_bytes.c`): items, slices, `+`, `*`, comparison, `in`, as keys, `bytes(list)`, `decode` and `str.encode` for UTF-8, `find`, `count`, `split`, `strip`, `replace`, `join`, `startswith`, `upper`, `hex` and the like.
+- `None` in the place of any of these values, also in a `set` and in a `tuple`.
 - Objects of native classes whose fields are any of the above or other such objects; the class has no `__del__`. Fields can also be `None`, and objects can hold others of their own class.
 - `tuple`: containing numbers, or such `tuple`s.
 - `dict`: keys are numbers, `str` or the above `tuple`s; values are numbers, `str`, `list`, objects, or another such `dict`.
@@ -120,14 +133,14 @@ When it cannot be proved, it states the reason and line number, for example `it 
 
 **Return values** can be any of the above (except `buffer`). The real Python objects are made from them only after the GIL is taken back:
 
-- If the same object appears twice, what is made is also the same one.
+- If the same object appears twice, what is made is also the same one. This also holds between several results: all but the last are put aside first, and then all are made in one go.
 - When a `str` argument is returned directly, what you get is the original object.
 - Taking a `str` out of a received `list` and returning it gives a **new** object with the same content, so the result of `is` differs from CPython; `==` is not affected.
 - Functions that pass back the received `list` or object itself keep the lock, because the caller expects to get the same one.
 
 **A few string tasks give up midway**, take back the GIL and are rerun by the original version, with the same answer: for example letters such as `ß` and `ǆ` that have special lengths or rules when changing case, and a few floating-point numbers that are hard to print with `repr`. When the same function often gives up, releasing is tried less and less.
 
-**Not yet possible**: modifying arguments, methods of `bytes`, `%` formatting, `None` inside a `set` or inside `tuple`s of a `list`, sorting `tuple`s, reading and writing module variables, and programs without type annotations that are executed in object mode.
+**Not yet possible**: modifying arguments, `bytearray`, `key=` for sorting, `%` with a format that is not constant, encodings other than UTF-8, reading and writing module variables, and programs without type annotations that are executed in object mode.
 
 ## 4. How it executes
 
@@ -143,6 +156,6 @@ When it cannot be proved, it states the reason and line number, for example `it 
 
 - `tests/test_free.py`: while another thread keeps changing the arguments, what the function sees must be the content at some instant; exceptions, tracing, recursion limit, whether all memory is released, short functions not releasing.
 - `tests/test_threads.py`: which ones can be proved, whether the reasons are correct, and that Lean rejects wrong proofs.
-- `tests/test_text.py`: the string functions used without the GIL, compared one by one with Python over all Unicode characters and random strings.
+- `tests/test_text.py`: the functions for `str`, `bytes`, `%` and sorting used without the GIL, compared one by one with Python: all Unicode characters, random values, and numbers just between two that can be written.
 - `tests/test_free_calls.py`: checks the machine code; without the GIL only the CPython functions on the list may be called. Must be run after upgrading CPython.
 - `tests/fuzz_free.py`: random functions are called by 3 threads at the same time, both the answers and the contents of the arguments afterwards are compared with Python, and the number of times the GIL was really released is counted.

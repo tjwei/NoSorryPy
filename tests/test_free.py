@@ -389,6 +389,13 @@ def walk(n: int, seed: int) -> int:
 
 
 @native
+def ninth(a: str, b: str, c: str, d: str, e: str, f: str, g: str, h: str, i: str, n: int) -> str:
+    for k in range(n):
+        i = i if k else i
+    return i
+
+
+@native
 def same_all(d: dict[int, int], s: set[int], rounds: int) -> int:
     """How many values of d are different from that of 0, and is s as big as d[0] says?"""
     t = 0
@@ -790,6 +797,40 @@ expect(f"nobody counts a constant: {before} {sys.getrefcount(constant)}", sys.ge
 expect(f"strings without the GIL: {runs() - n}", runs() - n >= (40 if os.environ.get("FASTPY_FREE") == "always" else 5))      # (else the short ones keep it)
 del p, x, s, d
 gc.collect()
+@native
+def several_results(n: int, b: bytes) -> tuple[Pair, list[Pair], str, Pair, int, list[int], bytes, list[int]]:
+    """Objects that are in more than one of the results"""
+    p, q, xs = Pair(1), Pair(2), [n]
+    for i in range(n):
+        xs.append(i * i % 7)
+    return p, [p, q, p], "%05d|%-3s|%.2f" % (n, "a", n / 7), q, len(xs), xs, b"-".join([b, b[1:], b"%"]), xs
+
+
+@native
+def two_numbers(n: int) -> tuple[int, float]:
+    t = 0
+    for i in range(n):
+        t ^= i * i
+    return t, t / 2
+
+
+@native
+def too_large(n: int) -> tuple[list[str], list[int]]:
+    """Fails when the first result is there already"""
+    xs = [n]
+    for i in range(n):
+        xs.append(i)
+    return [str(x) for x in xs], [x * 4611686018427387904 for x in xs]
+
+
+k, nine, raw = runs(), "".join(["nin", "th"]), bytes([1, 2, 3])
+with ThreadPoolExecutor(4) as ex:
+    expect("the ninth argument itself", all(x is nine for x in ex.map(lambda _: ninth(*"abcdefgh", nine, 3000000), range(8))))
+    for a, b, c, d, e, f, g, h in ex.map(several_results, [300000] * 8, [raw] * 8):
+        expect("several results", a is b[0] is b[2] and d is b[1] and a is not d and f is h and (c, e) == ("300000|a  |42857.14", 300001) and f[:3] == [300000, 0, 1] and g == b"\1\2\3-\2\3-%")
+    expect("several numbers", len({*ex.map(two_numbers, [300000] * 8)}) == 1)
+    expect("a result that is too large", [outcome(too_large, 30000)] * 4 == list(ex.map(lambda n: outcome(too_large, n), [30000] * 4)))
+expect(f"several results without the GIL: {runs() - k}", runs() - k >= 8)
 expect(f"all of them are gone: {runtime().own_count()}", runtime().own_count() == 0)
 
 

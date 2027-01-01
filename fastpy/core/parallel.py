@@ -11,7 +11,7 @@ from io import open  # (a program may have put something else in builtins)
 import copy
 import os
 
-from .ir import ARRAY, BOOL, CSTR, ELEM, FLOAT, INT, NONE, QUIET, SCALAR, Block, Const, Func, Instr, Loop, Temp, head, is_buf, is_list, is_ref, nexts, plain_list, stored
+from .ir import ARRAY, BOOL, BYTES, CSTR, ELEM, FLOAT, INT, NONE, QUIET, SCALAR, Block, Const, Func, Instr, Loop, Temp, head, is_buf, is_list, is_ref, nexts, plain_list, stored
 from .passes import loops_of
 
 COUNTING = {"retain", "release", "mark", "stackcheck"}
@@ -391,7 +391,7 @@ class Quiet:
                     n.ins.append(Instr("konst", [], arg(i.dst), self.fixed[i.mode](), None, i.line))
                     continue
                 if self.own and i.op == "vrt" and i.mode == "method":
-                    n.ins.append(Instr("vrt", [arg(a) for a in i.args[1:]], arg(i.dst) if i.dst else None, "s_" + self.texts[i.args[0].n], self.fail, i.line))
+                    n.ins.append(Instr("vrt", [arg(a) for a in i.args[1:]], arg(i.dst) if i.dst else None, ("y_" if getattr(i.args[1], "ty", None) == BYTES else "s_") + self.texts[i.args[0].n], self.fail, i.line))
                     continue
                 if i.op in COUNTING and not (self.own and i.op == "retain"):
                     continue

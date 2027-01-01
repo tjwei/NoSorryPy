@@ -90,6 +90,13 @@ These came up in discussion, and everything else follows from them.
 - Published as NoSorryPy under the Apache License 2.0. Other names considered were ProofPy and LemmaPy; the second was taken.
 - The documentation was divided: [for users](../../docs/README.md), and these notes.
 
+## 2027-01-02: more ways of writing without the GIL
+
+- Functions that return several things, `bytes`, `%`, assigning to slices, sorting tuples, and `None` in sets and tuples. 8 threads: 5 to 6 times as fast as one.
+- The first version of `%` and of sorting tuples gained from threads, but was slower than before with one. Found by comparing with the GIL kept, and made 4 times as fast.
+- Found by random programs, in what had been published: a function with more than 8 lists, strings or objects as arguments that gave back the ninth gave an equal one, not the same.
+- Found while writing a test: `@native` raised an error if a name in the function was that of a NumPy array of the module. Fixed.
+
 ## Lessons
 
 Most of these cost a day or a wrong claim:

@@ -18,7 +18,7 @@ import os
 import re
 
 from ..core import ir
-from ..core.ir import BOOL, CHAR, ENT, FLOAT, INT, NONE, OBJ, SET_CHANGES, STR, TEXT, Const, Temp
+from ..core.ir import BOOL, BYTE_TEXT, BYTES, CHAR, ENT, FLOAT, INT, NONE, OBJ, SET_CHANGES, STR, TEXT, Const, Temp
 from ..core.parallel import COUNTING, FINE, RUNTIME
 from .rules import HOME
 
@@ -30,18 +30,19 @@ TWINS = {"list_new": "o_list_new", "list_repeat": "o_list_repeat", "list_grow": 
          **{x: "o_" + x for x in ("dict_new", "dict_clear", "dict_copy", "dict_update", "nd_find", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_new", "set_add", "set_has", "set_del", "set_next", "set_len",
                                   "pd_key", "pd_get", "pd_set", "pd_next", "pd_val", "dict_keys", "set_copy", "frozen_new", "fs_op", "fs_cmp", "fs_len", "fs_least", "fs_has", "fs_next", "fs_fill", "set_pop", "rich", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool",
                                   "chr", "char", "str_int", "str_float", "str_obj", "repr", "str_cat", "str_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord", "slice", "binop", "format", "list_del", "list_insert",
-                                  "list_find", "list_count", "sort", "to_list", "reverse", "concat")},
-         "str_eq": "str_eq", "find_int": "find_int", "find_float": "find_float"}      # (these three need none as they are)
+                                  "list_find", "list_count", "sort", "to_list", "reverse", "concat", "bytes_has", "byte_in", "bytes_of", "set_slice", "set_part", "slice_two", "set_two")},
+         "str_eq": "str_eq", "bytes_cmp": "bytes_cmp", "find_int": "find_int", "find_float": "find_float"}      # (these need none as they are)
 PLACES = {"place", "vacant", "fresh"}                # objects on the stack (stack.py)
 LOOKS = {"cget", "nfind", "eat", "ecount", "elive", "ekey", "eget", "tget", "lget", "llen", "lcap", "fget", "isnull", "copy", "same", "chkty", "typeis", "select", "index", "raiseif"}
 SETS = {"lset", "lsetlen", "fset", "eset"}
-GROWS = {"list_grow", "pop", "extend", "dict_clear", "dict_update", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_add", "set_del", "set_pop", "pd_set", "list_del", "list_insert", "sort", "reverse"}              # of TWINS: change their first operand
+GROWS = {"list_grow", "pop", "extend", "dict_clear", "dict_update", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_add", "set_del", "set_pop", "pd_set", "list_del", "list_insert", "sort", "reverse", "set_slice", "set_part", "set_two"}              # of TWINS: change their first operand
 FINDS = {"fs_cmp", "fs_len", "fs_least", "fs_has", "fs_next", "fs_fill", "nd_find", "pd_get", "pd_next", "pd_val", "dict_keys", "set_has", "set_next", "set_len", "rich", "pd_key", "unbox_int", "unbox_float", "unbox_bool",
-         "str_eq", "str_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord", "list_find", "list_count", "find_int", "find_float"}      # of TWINS: only read
+         "str_eq", "str_cmp", "bytes_cmp", "bytes_has", "byte_in", "str_has", "char_in", "str_int_", "str_float_", "ord", "list_find", "list_count", "find_int", "find_float"}      # of TWINS: only read
 HANDS = {"pack", "rest_call", "rest_resume"}         # for Python, which goes on in the middle of a function (resume.py)
-SPREADS = {"dict_copy", "dict_update"}               # of TWINS: what is in their operands goes somewhere, they themselves do not
+SPREADS = {"dict_copy", "dict_update", "slice", "to_list", "extend", "list_repeat", "binop", "set_slice", "set_part", "slice_two", "set_two"}               # of TWINS: what is in their operands goes somewhere, they themselves do not
 VIEWS = {"blen", "bget", "bslice"}                   # of buffers
 SPEC = re.compile(r"([^{}]?[<>^=])?[-+ ]?0?[0-9]{0,6},?(\.[0-9]{1,2})?[dxXbofFe%s]?")      # what o_format knows
+PERCENT = re.compile(r"(?:[^%]|%%|%-?[0-9]{0,6}(\.[0-9]{1,2})?s|%[-0+ ]*[0-9]{0,6}[dixXo]|%[-0+ ]*[0-9]{0,6}(\.[0-9]{1,2})?[fFe])*", re.S)        # what own_percent knows
 WORDS = {"str": "a string", "bytes": "a bytes object", OBJ: "an object of any type", "list": "a list of things that are not known well enough", "dict": "a dict with such keys or values", "set": "a set of such things",
          "frozenset": "a frozenset of such things", "opt": "a value that can be None", "obj": "an object of a class that has a __del__, or fields of other types than those that are possible here",
          "array": "an array", "fn": "a function", "any": "a value of unknown type", "buf": "a buffer", "tuple": "a tuple", "sub": "a part of a list"}
@@ -52,8 +53,8 @@ def words(t):
 
 
 def data(t):
-    """Numbers, strings, and tuples and frozensets of them: nothing can change them"""
-    return t in NUMBERS or t == STR or (ir.is_tuple(t) and len(t) > 1 or ir.head(t) == "frozenset" and type(t) is tuple) and all(map(data, t[1:]))
+    """Numbers, strings, None, and tuples and frozensets of them: nothing can change them"""
+    return t in NUMBERS or t in (STR, BYTES) or (ir.head(t) == "opt" and type(t) is tuple or ir.is_tuple(t) and len(t) > 1 or ir.head(t) == "frozenset" and type(t) is tuple) and all(map(data, t[1:]))
 
 
 def own_type(t, classes, seen=()):
@@ -62,7 +63,7 @@ def own_type(t, classes, seen=()):
         return t[1] in NUMBERS or own_type(t[1], classes, seen)
     if ir.head(t) == "list" and type(t) is tuple:
         return t[1] in NUMBERS or own_type(t[1], classes, seen)
-    if t == STR or ir.is_tuple(t) or ir.head(t) == "frozenset":
+    if t in (STR, BYTES) or ir.is_tuple(t) or ir.head(t) == "frozenset":
         return data(t)
     if ir.head(t) == "set" and type(t) is tuple:
         return data(t[1])
@@ -72,6 +73,11 @@ def own_type(t, classes, seen=()):
         return t[1] in seen or all("__del__" not in c.methods and all(u in NUMBERS or own_type(u, classes, (*seen, t[1])) for _, u in c.fields.values())
                    for x in classes[t[1]].below() for c in x.mro())
     return False
+
+
+def ordered(t):
+    """Does o_sort know how to compare them?"""
+    return t in (*NUMBERS, STR, BYTES) or ir.is_tuple(t) and all(map(ordered, t[1:]))
 
 
 def is_set(t, both=True):
@@ -109,7 +115,7 @@ class Given:
                         self.step(n, i)
                     if b.term.op == "ret":
                         for a in b.term.args:
-                            if x := self.of(n, a):
+                            if (x := self.of(n, a)) and not data(getattr(a, "ty", None)):       # (nothing can change those)
                                 self.back.setdefault(n, x)
 
     def of(self, n, a):
@@ -169,13 +175,20 @@ class Look:
             for x, t in f.params:
                 if t not in NUMBERS and not ir.is_buf(t) and not own_type(t, self.classes):
                     self.no(0, f"it gets '{x}' from outside ({WORDS.get(ir.head(t), 'an object') if not ir.is_list(t) else 'a list'}), which another thread may use as well")
-            if f.ret not in (*NUMBERS, NONE) and not own_type(f.ret, self.classes):      # (Python makes them anew when this is over, own_give)
-                self.no(0, f"it gives back {words(f.ret)}")
-            elif (x := given.back.get(name)) and not data(f.ret):
+            ret = f.ret[1:] if ir.head(f.ret) == "rec" else (f.ret,)
+            bad = [t for t in ret if t not in (*NUMBERS, NONE) and not own_type(t, self.classes)]      # (Python makes them anew when this is over, own_give)
+            if bad:
+                self.no(0, f"it gives back {words(bad[0])}")
+            elif sum(map(ir.is_ref, ret)) > 16:      # (GIL_PUTS)
+                self.no(0, "it gives back too many things at once")
+            elif (x := given.back.get(name)) and not all(map(data, ret)):
                 self.no(0, f"it gives back '{x}', or something in it, and not a copy")
-        self.module = {i.dst.n for b in f.blocks for i in b.ins if i.op == "konst" and i.dst.ty != STR and i.mode not in nones}      # (None is never counted)
+        self.module = {i.dst.n for b in f.blocks for i in b.ins if i.op == "konst" and i.dst.ty not in (STR, BYTES) and i.mode not in nones}      # (None is never counted)
         self.texts = {i.dst.n: consts.get(i.mode) for b in f.blocks for i in b.ins if i.op == "konst" and i.dst.ty == STR}
         self.boxes = {i.dst.n for b in f.blocks for i in b.ins if i.op == "rt" and i.mode in ("box_int", "box_float", "box_bool") and i.dst}
+        self.tuples = {i.dst.n: i.args for b in f.blocks for i in b.ins if i.op == "vrt" and i.mode == "tuple"}
+        self.fixed = dict(self.texts)                # the same with what is loaded from a variable that never gets anything else
+        self.through()
         line = 0
         for b in f.blocks:
             found = []
@@ -193,6 +206,27 @@ class Look:
                 self.access |= access
                 self.puts |= puts
                 self.calls |= calls
+
+    def through(self):
+        """What is known of a temporary is known of a variable, too, if that is all it ever gets; and of what is loaded from there"""
+        gets, loads = {}, []
+        for b in self.f.blocks:
+            for i in b.ins:
+                if i.op == "store" and not (isinstance(i.args[0], Const) and i.args[0].v is None):
+                    gets.setdefault(i.mode, []).append(getattr(i.args[0], "n", None))
+                elif i.op == "load" or i.op == "copy":
+                    loads.append(i)
+        given = {x for x, _ in self.f.params}
+        for _ in range(3):
+            for i in loads:
+                ns = gets.get(i.mode, [None]) if i.op == "load" else [getattr(i.args[0], "n", None)]
+                if i.op == "load" and i.mode in given:
+                    continue
+                if all(n in self.boxes for n in ns):
+                    self.boxes.add(i.dst.n)
+                for known in self.fixed, self.tuples:
+                    if ns[0] in known and all(n in known and (known[n] is known[ns[0]] or known is self.fixed and known[n] == known[ns[0]]) for n in ns):
+                        known[i.dst.n] = known[ns[0]]
 
     def no(self, line, why):
         if (line, why) not in self.why:
@@ -216,7 +250,7 @@ class Look:
         none, write = (set(), set(), set()), ({(False, OWN), (True, OWN)}, set(), set())
         looks = {(False, GIVEN if any(self.given.of(self.name, a) for a in i.args) else OWN), (False, OWN)}
         if o == "konst":
-            if d.ty not in (OBJ, STR):               # (a string: the code that runs without the GIL has one of its own, which is never counted)
+            if d.ty not in (OBJ, STR, BYTES):               # (a string: the code that runs without the GIL has one of its own, which is never counted)
                 raise Common(f"it uses {words(d.ty)}{'' if ir.head(d.ty) == 'obj' else ' of the module'}")
             return {(False, FIXED)}, set(), set()
         if o == "rt" and m in ("traceback", "stale", "epoch") or o == "mark":       # (stale: has the program been changed meanwhile?  What runs without the GIL does not ask: the
@@ -238,7 +272,7 @@ class Look:
         if o in PLACES:
             return write
         self.changes(o in SETS or o == "rt" and m in GROWS and ir.head(getattr(i.args[0], "ty", None)) != "frozenset" or o == "bset", i.args[0] if i.args else None)      # (only one that is being made gets items)
-        if o == "same" and all(getattr(a, "ty", None) == STR for a in i.args):
+        if o == "same" and all(getattr(a, "ty", None) in (STR, BYTES) for a in i.args):
             raise Common("it asks if two strings are the same object")
         if o == "vrt" and m == "method":
             name, x = self.texts.get(getattr(i.args[0], "n", None)), i.args[1].ty
@@ -248,7 +282,7 @@ class Look:
                         raise Common(f"it uses the method '{name}' of a set with {words(a.ty)}")
                 self.changes(name in SET_CHANGES and is_set(x, False), i.args[1])
                 return {*looks, (True, OWN)}, {(OWN, OWN)}, set()
-            if x != STR or name not in TEXT:
+            if not (x == STR and name in TEXT or x == BYTES and name in BYTE_TEXT):
                 raise Common(f"it uses the method '{name}' of {words(x)}" if name else "it calls Python")
             return {*looks, (True, OWN)}, {(OWN, OWN)}, set()
         if o == "rt" and (why := self.odd(m, i.args)):
@@ -284,20 +318,26 @@ class Look:
         if m == "binop":
             k, number = args[0].v if isinstance(args[0], Const) else None, lambda a: isinstance(a, Temp) and a.n in self.boxes
             a, b = t[1:]
-            if not (k in (1, 4, 5, 6, 8, 11, 12, 13) and is_set(a) and is_set(b) or k in (0, 7) and a == b == STR or k == 0 and lists(a) and a == b or k in (2, 9) and a == STR and number(args[2]) or k == 2 and (lists(a) and number(args[2]) or b == STR and number(args[1]))):
+            if k == 3:                               # "..." % (...)
+                given = self.tuples.get(getattr(args[2], "n", None), args[2:])
+                known = all(getattr(x, "ty", None) == STR or number(x) for x in given)
+                return None if a == STR and known and PERCENT.fullmatch(self.fixed.get(getattr(args[1], "n", None)) or "%") else "it does something that needs Python (% with something else than numbers and strings, or a format that is not fixed)"
+            if not (k in (1, 4, 5, 6, 8, 11, 12, 13) and is_set(a) and is_set(b) or k in (0, 7) and a == b and a in (STR, BYTES) or k == 0 and lists(a) and a == b or k in (2, 9) and a in (STR, BYTES) and number(args[2]) or k == 2 and (lists(a) and number(args[2]) or b in (STR, BYTES) and number(args[1]))):
                 return "it does something that needs Python (an operator of objects)"
         if m == "rich" and not (is_set(t[0]) and is_set(t[1])):
             return "it compares objects"
-        if m == "format" and not (args[1].n in self.texts and SPEC.fullmatch(self.texts[args[1].n] or "") and (t[0] == STR or args[0].n in self.boxes)):
+        if m == "format" and not (args[1].n in self.fixed and SPEC.fullmatch(self.fixed[args[1].n] or "") and (t[0] == STR or args[0].n in self.boxes)):
             return "it formats something in a way that only Python knows"
         if m in ("str_obj", "repr") and not (isinstance(args[0], Temp) and args[0].n in self.boxes):
             return "it makes a string from an object"
-        if m in ("slice", "to_list") and t[0] != STR and not lists(t[0]):
+        if m in ("set_slice", "set_part", "set_two", "slice_two") and not all(t_ == t[0] for t_ in t if ir.is_ref(t_) and t_ != OBJ):
+            return "it puts a list of another kind in the place of a part of a list"
+        if m in ("slice", "to_list", "set_slice", "set_part", "set_two", "slice_two") and t[0] not in (STR, BYTES) and not lists(t[0]):
             return f"it takes a part of {words(t[0])}"
         if m in ("list_find", "list_count") and not (lists(t[0]) and data(t[0][1])):
             return "it looks for an object in a list"
-        if m == "sort" and not (lists(t[0]) and t[0][1] in (*NUMBERS, STR)):
-            return "it sorts a list of other things than numbers and strings"
+        if m == "sort" and not (lists(t[0]) and ordered(t[0][1])):
+            return "it sorts a list of other things than numbers, strings and tuples of them"
         if m == "str_int_" and isinstance(args[1], Const) and not 2 <= args[1].v <= 36:
             return "it reads a number in a way that only Python knows"
         return None
