@@ -1,146 +1,131 @@
-# 執行緒安全：什麼時候可以放開 GIL
+# Threads
 
-> **實驗性，很新，測試範圍有限**：只在一台 x86-64 機器上、最多 8 個執行緒測過，沒有用執行緒檢查工具，也沒有長時間或大型程式的測試。詳見[測試範圍](status.md#多執行緒測到哪裡)。不想用就設 `FASTPY_FREE=off`。
+**English** | [繁體中文](zh-TW/threads.md)
 
-CPython 不知道一段程式會碰到什麼，所以預設全部上鎖。我們的做法：**證明得出來的函數就放開 GIL，證不出來就維持上鎖**。判斷能力不足只會少賺速度，不會算錯。
+> New and experimental: tested on one x86-64 machine with up to 8 threads. Switch it off with `FASTPY_FREE=off`.
+
+CPython lets only one thread run at a time, because it cannot know what a piece of code touches. NoSorryPy looks: **if it can prove that a function is thread-safe, the function runs without the GIL.** Otherwise it keeps the GIL, and nothing changes. You write nothing for it.
 
 ```python
 from concurrent.futures import ThreadPoolExecutor
 from fastpy import native
 
-@native                                   # 自動判斷；寫成 @native(thread_safe=True) 則證不出來就報錯
-def primes(n: int) -> int:
-    s = [True] * (n + 1)
-    c = 0
-    for i in range(2, n + 1):
-        if s[i]:
-            c += 1
-            for j in range(i * i, n + 1, i):
-                s[j] = False
-    return c
 
-with ThreadPoolExecutor(8) as ex:
-    print(list(ex.map(primes, [3_000_000] * 8)))
+@native
+def count_words(text: str) -> dict[str, int]:
+    found: dict[str, int] = {}
+    for word in text.lower().split():
+        found[word] = found.get(word, 0) + 1
+    return found
+
+
+with ThreadPoolExecutor(8) as pool:
+    for result in pool.map(count_words, ["to be or not to be"] * 2):
+        print(result)
 ```
 
-同樣 8 份工作，只改執行緒數（2027-01-01，同時還有其他測試在跑，是概略值）：
+```text
+{'to': 2, 'be': 2, 'or': 1, 'not': 1}
+{'to': 2, 'be': 2, 'or': 1, 'not': 1}
+```
 
-| 程式 | 1 | 2 | 4 | 8 | 8 個快幾倍 | 不放開 GIL |
-|---|--:|--:|--:|--:|--:|--:|
-| 篩法（`list[bool]`） | 37 ms | 19 | 10 | 6 | 6.1 | 1.0 |
-| 矩陣（`list` 的 `list`） | 30 ms | 21 | 15 | 11 | 2.7 | 0.7 |
-| 物件，欄位有 `list` | 248 ms | 119 | 65 | 33 | 7.6 | 0.9 |
-| 八皇后型遞迴 | 46 ms | 25 | 13 | 7 | 6.7 | 1.0 |
+![Speed-up from 1 thread to 8 for seven programs](images/threads.svg)
 
-收資料的函數（同一天，機器空閒時量；8 份工作，毫秒）：
+## Is my function thread-safe?
 
-| 程式 | 1 | 2 | 4 | 8 | 8 個快幾倍 | 不放開 GIL（8 個） |
-|---|--:|--:|--:|--:|--:|--:|
-| 最近點對，NumPy 二維陣列 1500×8 | 16.5 | 9.2 | 4.6 | 2.4 | 6.9 | 18.3 |
-| 最長共同子序列，兩個 3000 項的 `list` | 27.5 | 16.2 | 10.4 | 6.4 | 4.3 | 31.6 |
-| 只加總一次，200 萬項的 `list` | 206 | 215 | 205 | 201 | 1.0 | 210 |
-| 考拉茲猜想，`dict[int, int]` 存 20 萬項 | 123 | 65 | 40 | 23 | 5.3 | 133 |
-| 生命遊戲，`set` 與 `dict` 的鍵是 `tuple` | 178 | 91 | 53 | 36 | 5.0 | 167 |
-
-文字處理（同一天，機器空閒時量；8 份工作，毫秒）：
-
-| 程式 | 1 | 2 | 4 | 8 | 8 個快幾倍 | 不放開 GIL（8 個） | 標準 CPython（8 個） |
-|---|--:|--:|--:|--:|--:|--:|--:|
-| 算字數，20 萬個字，回傳 `dict[str, int]` | 141 | 76 | 43 | 24 | 5.9 | 113 | 164 |
-| 編輯距離，兩個 3000 字的字串 | 65 | 35 | 20 | 11 | 6.2 | 61 | 5,485 |
-| 用 f-string 排 10 萬行表格再 `join` | 223 | 113 | 61 | 34 | 6.5 | 270 | 332 |
-| 拆開 3 萬行數字並加總，回傳 `list[int]` | 83 | 42 | 25 | 14 | 5.8 | 69 | 106 |
-
-把工作按鍵分組的程式（同一天，`dict[str, list[int]]`，20 萬個字）：1 個執行緒 42 ms，8 個 21 ms，只快 2 倍，因為複製收到的 `list[str]` 要拿著 GIL。回傳六萬多個小物件的版本完全不會變快，所以現在會自動改為不放開（見第四節）。
-
-只有一個執行緒時，放開 GIL 的版本有的慢一到兩成五：多了複製參數，以及把結果做成 Python 物件。
-
-參數表的第三題（只加總一次）不會變快：時間幾乎都花在把 Python 的 `list` 轉成原生格式，那一步要拿著 GIL。
-
-標準 CPython 3.14 在第一張表的四題上，執行緒數都不影響時間。
-
-## 一、條件
-
-函數碰到的每個地方屬於四類之一：
-
-| 類別 | 是什麼 | 可以讀 | 可以寫 |
-|---|---|:-:|:-:|
-| `own` 私有 | 這次呼叫自己建立、而且沒有傳出去的東西 | ✓ | ✓ |
-| `fixed` 固定 | 執行期間沒有人會寫的東西，例如型別 | ✓ | |
-| `given` 收到的 | 參數傳進來的 `list`、物件、`buffer`，別人可能同時在用 | ✓ 讀副本 | |
-| `common` 共用 | 其餘全部，**包含別人看得到的物件的引用計數** | | |
-
-函數滿足以下兩點就是執行緒安全：
-
-1. 只讀寫 `own`，只讀 `fixed` 和 `given`，不碰 `common`。
-2. 私有物件的位址只放進其他私有物件裡。
-
-## 二、證明了什麼
-
-定理在 [`library/threads.lean`](../fastpy/theorems/library/threads.lean)，由 Lean 檢查：
-
-- **`moment`**：滿足條件 1 時，不論其他執行緒的步驟怎麼穿插，結果都等同於整個呼叫在**開始的瞬間**完成，也等同於在**結束的瞬間**完成。這正是拿著 GIL 所保證的事。
-- **`unseen`**：滿足條件 2 時，私有物件的位址永遠不會被其他執行緒知道。
-- **`copied`**：收到的東西只讀不寫時，先複製一份、之後只讀副本，結果等同於整個呼叫在**複製的瞬間**用原件完成。別的執行緒之後怎麼改原件都不影響，所以不必假設「沒有人會改」。
-- **`enough`、`stays`、`taken`**：逐一檢查每個指令，就足以得到上面三點。
-
-每個函數可以產生自己的證明，交給 Lean 核對：
+Ask:
 
 ```bash
-python3 -m fastpy.core check prog.py --mode thread_safe --lean
+python -m fastpy.core check prog.py --mode thread_safe
 ```
 
-證不出來時會說原因與行號，例如 `it changes 'xs', or something in it, which it gets from outside, where another thread may use it as well`。
+```text
+prog.py:16:1: error[not-proved]: clip: thread_safe is not proved: it changes 'xs', or something in it, which it gets from outside, where another thread may use it as well
+prog.py: count: thread_safe is proved
+```
 
-**需要相信、沒有證明的部分**：
+Or insist on it in the program. Without a proof, the first call raises `NotProved`:
 
-- `fastpy/theorems/threads.py` 的 `Look.of`：每個中間碼指令碰到哪一類。不認得的一律算 `common`。
-- 同一檔案的 `Given`：哪些變數可能指向收到的東西，包括經過其他函數或放進別的物件之後。
-- 副本看起來和原件一樣：同一個物件出現兩次，副本裡也是同一個，所以 `is` 的結果不變。
-- 從中間碼到機器碼的翻譯，以及執行期的 C 程式（`rt_own.c`、`rt_text.c`、`rt_give.c`、`rt_par.c`）。
-- 定理假設各步驟依某個順序發生。私有的東西只有一個執行緒使用，所以和處理器的記憶體順序無關。
+```python
+from fastpy import native
 
-## 三、目前認得的私有物件
 
-- 數字。
-- 元素是數字的 `list`，以及這種 `list` 的 `list`（可以多層）。能用的操作：建立、`[x] * n`、串列生成式、讀寫元素、`append`、`extend`、`insert`、`pop`、`del`、`len`、切片、`+`、`sort`、`reverse`、`index`、`count`。
-- `str`：取字元、切片、`+`、`+=`、比較、`in`、`ord`、`chr`、`str()`、`repr()`、`int()`、`float()`、f-string、`split`、`join`、`replace`、`strip`、`find`、`lower` 等約 40 個方法。元素是 `str` 的 `list` 也可以。
-- 原生類別的物件，欄位是以上各種或其他這類物件；類別沒有 `__del__`，欄位不能是 `None`。
-- `tuple`：裡面是數字，或這種 `tuple`。
-- `dict`：鍵是數字、`str` 或上述 `tuple`；值是數字、`str`、`list`、物件，或另一個這種 `dict`。
-- `set`：元素是數字、`str` 或上述 `tuple`。走訪順序和 CPython 完全相同，因為雜湊表的排法照著 CPython 做；用 `set(...)` 從 `list`、`str`、`dict` 或另一個 `set` 轉成時也一樣。
-- 可以傳給其他原生函數，也可以遞迴。
+@native(thread_safe=True)
+def count(xs: list[int], limit: int) -> int:
+    n = 0
+    for x in xs:
+        if x < limit:
+            n += 1
+    return n
 
-**參數**可以是以上各種，以及 `buffer[T]`（NumPy、`array`、`bytes`，多維和帶間隔的都可以），條件是函數**只讀不改**。
 
-- 改了參數就維持上鎖，例如 `xs[0] = 1`、`xs.append(1)`。
-- 只要把收到的 `list` 放進自己的 `list` 或物件，之後改任何同型別、從容器取出的 `list` 都會被當成可能改到參數，因而維持上鎖。這是判斷不夠細，不是真的有問題。
+print(count([1, 5, 9], 6))
+```
 
-**回傳值**可以是以上各種（`buffer` 除外）。拿回 GIL 之後才照著做出真正的 Python 物件：
+```text
+2
+```
 
-- 同一個物件出現兩次，做出來也是同一個。
-- 直接回傳 `str` 參數時，拿到的就是原來那個物件。
-- 從收到的 `list` 取出一個 `str` 再回傳，會得到內容相同的**新**物件，`is` 的結果因此和 CPython 不同；`==` 不受影響。
-- 把收到的 `list` 或物件本身傳回去的函數維持上鎖，因為呼叫者會期待拿到同一個。
+## What a function may do
 
-**少數字串工作會中途放棄**，拿回 GIL 由原版重跑，答案不變：例如 `ß`、`ǆ` 這類改大小寫時長度或規則特殊的字母，以及 `repr` 少數很難印的浮點數。同一個函數常常放棄時，會越來越少嘗試放開。
+| | Allowed |
+|---|---|
+| Take | numbers, `str`, `buffer`, and `list`, `dict`, `set`, `tuple` and `@native` objects made of these, **if it only reads them** |
+| Make and change | its own `list`, `dict`, `set`, `tuple`, `str` and `@native` objects |
+| Call | other `@native` functions that keep to the same rules, also itself |
+| Return | numbers, `str`, and what it has made itself |
 
-**還不行**：修改參數，`frozenset`，`bytes` 的方法，`%` 格式化，`set` 的運算（`|`、`&`、`update` 等）與 `pop`，值可以是 `None` 的容器，排序 `tuple`，讀寫模組變數，以及沒有型別標註、由物件模式執行的程式。
+Not yet, so that the GIL stays: changing an argument, variables of the module, `frozenset`, methods of `bytes`, `%` formatting, containers that may hold `None`, sorting tuples, functions without types.
 
-## 四、怎麼執行
+**Another thread may change the argument meanwhile.** The function still sees it as it was at one moment: it works on a copy, which is made before the GIL is released.
 
-- 放開 GIL 時執行的是另一份副本。它建立的物件放在自己的記憶體，不經過 Python 的配置器，垃圾回收也看不到；呼叫結束時一次清掉。
-- **參數**在放開 GIL 之前複製到同一塊記憶體。`bytes` 不會變，不用複製。複製要拿著 GIL，所以預估複製時間超過最近執行時間的四分之一時，就不複製也不放開。
-- **普通的 Python `list`** 傳給 `list[int]` 參數時，本來就要先轉成原生格式，這一步也拿著 GIL，每個元素約 10 ns。只掃一遍的函數因此不會因為多執行緒變快；NumPy 陣列沒有這一步。
-- **出錯時**副本只回報失敗。這時沒有任何東西離開過這次呼叫，所以拿回 GIL 後由原本的版本從頭再跑，丟出該有的例外，或改用大整數。代價是這種呼叫最多花兩倍時間。
-- **回傳大量物件**時，做成 Python 物件那一步要拿著 GIL，各執行緒得排隊。這一步超過執行時間的五分之一時，之後就很少再嘗試放開。
-- **證明只保證安全，不保證划算**：別的執行緒可能拿著 GIL 5 ms。所以只有在有其他 Python 執行緒、函數有迴圈或遞迴、而且最近幾次平均超過 0.1 ms 時才放開。
-- `FASTPY_FREE=off` 關閉，`always` 每次都放開（測試用）。
+If something goes wrong on the way (an exception, a number that does not fit), the call is done again from the start with the GIL, and raises what it should. Nobody can notice, because nothing had left the function yet.
 
-## 五、測試
+## When does it pay off?
 
-- `tests/test_free.py`：另一個執行緒不斷改參數時，函數看到的必須是某一瞬間的內容；例外、追蹤、遞迴上限、記憶體是否全部釋放、短函數不放開。
-- `tests/test_threads.py`：哪些證得出來、原因是否正確，以及 Lean 會拒絕錯誤的證明。
-- `tests/test_text.py`：沒有 GIL 時用的字串函數，對所有 Unicode 字元與隨機字串，逐一和 Python 比對。
-- `tests/test_free_calls.py`：檢查機器碼，沒有 GIL 時只能呼叫清單上的 CPython 函數。升級 CPython 後一定要跑。
-- `tests/fuzz_free.py`：隨機函數由 3 個執行緒同時呼叫，答案與參數事後的內容都和 Python 比對，並計算真正放開 GIL 的次數。
+The compiler releases the GIL only if there are other threads, the function has a loop or recursion, and took more than 0.1 ms on average lately.
+
+Little or no gain:
+
+- **A long list that is read once.** Copying and converting it needs the GIL. A NumPy array with `buffer` does not have to be converted.
+- **Many small objects in the result.** Python has to make them, one thread after the other. In this case the function soon stops releasing the GIL.
+
+With only one thread at work, releasing the GIL can cost 10 to 25%.
+
+## Parallel loops
+
+One loop can be shared among the cores, without threads of your own:
+
+```python
+from fastpy import native
+
+
+@native(parallel=True)
+def collatz(n: int) -> int:
+    total = 0
+    for i in range(1, n):
+        x = i
+        while x != 1:
+            x = x // 2 if x % 2 == 0 else 3 * x + 1
+            total += 1
+    return total
+
+
+print(collatz(100_000))
+```
+
+```text
+10753712
+```
+
+For two million, this takes 306 ms with one core and 78 ms with four.
+
+The compiler proves that no round touches what another one uses. If it finds no proof, it says why, for example for `xs[i] = xs[i - 1]`. The answer, the exceptions and the state after an exception are the same as without `parallel`.
+
+- Possible: `range` loops with step 1, lists, arrays, buffers, nested loops, calls of other native functions, sums of integers.
+- Not possible: sums of floats (the order would change the result slightly), new objects, changing the length of a list, fields of objects, `print`, `break`.
+- `FASTPY_THREADS=4` sets the number of threads. `FASTPY_PARALLEL=1` does this to all loops for which there is a proof, without changing the program.
+
+## Behind it
+
+The conditions, and the theorem that they are sufficient, are in [`threads.lean`](../fastpy/theorems/library/threads.lean). A plain explanation, all measurements and the tests are in the [design notes](../design/en/threads.md).

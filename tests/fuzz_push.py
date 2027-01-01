@@ -20,7 +20,7 @@ from collections.abc import Iterator
 from fastpy import native
 %s
 def swap(cls, name, k):
-    'changes a class while somebody is running its methods.  (A function of the module that is replaced: the present call may still use the old one, see README)'
+    'changes a class while somebody is running its methods.  (A function of the module that is replaced: the present call may still use the old one, see design/en/readme-2027-01-01.md)'
     if k == 3:
         setattr(cls, 'new' + name, lambda self: iter([1, 2, 3]))
 """

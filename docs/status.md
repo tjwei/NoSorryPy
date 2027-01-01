@@ -1,82 +1,60 @@
-# 開發狀態與測試範圍
+# Status and limits
 
-2027-01-01。**這是開發中的研究原型，不是完成的產品，不要用在正式環境。** 介面、快取格式、文件都還會變。
+**English** | [繁體中文](zh-TW/status.md)
 
-這一頁說明測了什麼、在什麼條件下測、哪些沒有測。「通過」只表示在下列條件下沒有發現不同，不表示沒有錯。
+2027-01-01. **This is a research prototype in development. Do not use it in production.** Interfaces, cache formats and documentation will change.
 
-## 測試環境
+"Passed" below means that no difference was found under these conditions. It does not mean that there are no mistakes.
 
-- 只有一台機器：Linux x86-64（Ubuntu），GCC，LLVM 22（llvmlite 0.50.0），CPython 3.14.4 與 3.14.11。
-- **沒有測過**：macOS、Windows、ARM、其他 Python 版本、free-threaded（無 GIL）的 CPython、musl。
-- 2027-01-01 的版本：67 組功能測試與 16 種隨機測試都沒有發現錯誤的答案。
-- 還沒有 CI；測試是在開發機上手動執行的。
+## What works
 
-## 各部分的狀態
-
-| 部分 | 狀態 | 測了什麼 | 主要的缺口 |
+| Part | State | Tested with | Main gaps |
 |---|---|---|---|
-| `@native`（有型別標註） | 可以試用 | 功能測試，以及與 CPython 比對的隨機測試 | `int` 是 64 位元，溢位拋 `OverflowError`，與 Python 不同 |
-| `__fastpy_exact__`（答案與 Python 相同） | 可以試用 | 隨機測試、標準函式庫 93 個模組跑 CPython 的測試（20,353 項中 1 項失敗） | 原生類別的欄位與原生 list 仍只有 64 位元；`async def` 不編譯 |
-| 物件模式（一般 Python 程式與套件） | 可以試用 | CPython 官方測試、Django、230 個 PyPI 套件，見[自己的 CPython](own-cpython.md) | 沒有標註的程式幾乎不會變快；啟動較慢；有些套件的測試因缺網路、資料庫而兩邊都略過 |
-| **多執行緒放開 GIL** | **很新，實驗性** | 見下節 | 能放開的函數很有限 |
-| 平行迴圈 `parallel=True` | 實驗性 | 功能測試、隨機測試 | 清單不能重疊；迴圈裡不能用 Python 物件 |
-| 證明（Lean） | 實驗性 | 定理由 Lean 檢查，故意寫錯的證明會被拒絕 | 見「證明保證到哪裡」 |
-| 自己的 CPython | 實驗性 | 3.14.11 官方測試 48,877 項中 27 項失敗 | 沒有 PGO／LTO；沒有 `dbm.ndbm` |
-| `buffer[T]`（NumPy、`array`） | 可以試用 | 與 `memoryview` 比對的隨機測試 | 不能回傳、不能放進 list、沒有帶間隔的切片 |
+| `@native` | ready to try | 72 test files; random programs compared with CPython | `int` has 64 bits |
+| Exact mode | ready to try | random programs; 93 modules of the standard library pass CPython's tests (1 failure in 20,353) | fields and native lists still have 64 bits; no `async def` |
+| Whole programs (`core run`) | ready to try | CPython's tests, Django (19,749 tests), 230 PyPI packages: same results as in the interpreter | hardly faster without types, starts later |
+| `buffer` | ready to try | random programs compared with `memoryview` | cannot be returned or kept |
+| Threads without the GIL | **new, experimental** | random functions called from 3 threads at once; up to 8 threads for speed | only functions that keep to [the rules](threads.md#what-a-function-may-do) |
+| Parallel loops | experimental | random loops compared with CPython | no Python objects in the loop |
+| Proofs | experimental | Lean checks the theorems; wrong proofs are refused | see [what "proved" means](checking-and-proving.md#what-proved-means-here) |
+| Our own CPython | experimental | CPython's tests: 27 failures in 48,877 | no PGO or LTO |
 
-## 多執行緒：測到哪裡
+## Not tested
 
-2026 年底到 2027-01-01 才完成，測試量比其他部分少很多。條件與證明見[執行緒安全](threads.md)。
+- macOS, Windows, ARM, other versions of Python, the free-threaded build of CPython, musl
+- more than 8 threads, runs of many hours, running out of memory, thread checkers such as ThreadSanitizer
+- subinterpreters, `fork` together with threads, signal handlers in the middle of a compiled call
+- large real programs with many threads
 
-**測過的**
+There is no continuous integration yet; the tests are run by hand on one machine.
 
-- 隨機函數由 **3 個** Python 執行緒同時呼叫，與 CPython 的答案比對。最後一版約 25 萬次呼叫（四分之一在我們自己的 3.14.11，其餘在 Ubuntu 的 3.14.4），途中放開 GIL 約 20 萬次（約 1,600 次中途失敗、改由原版重跑），答案與參數事後的內容都沒有不同。超過 64 位元而拋 `OverflowError` 的呼叫不算不同。
-- 功能測試最多用 4 個執行緒：例外、遞迴上限、呼叫結束後記憶體是否全部釋放、另一個執行緒是否真的能同時前進。
-- 裝進自己的 CPython 3.14.11 後，同樣的功能測試也通過；`threading`、`list`、`dict`、`set` 等官方測試通過。
-- 字串函數：所有 Unicode 字元與隨機字串，約 2,600 萬次呼叫與 Python 比對，0 個不同；其中約四分之一是我們不處理、交給 Python 的情形。
-- 多個執行緒同時第一次呼叫同一個函數（只有一個負責編譯，其他先由 Python 執行），以及同時在同一個函數中途退回 Python。這兩處原本各有一個錯誤，是隨機測試找到的。
-- 速度用十五個小程式、1 到 8 個執行緒量過，是概略值。
-- 一個執行緒不斷修改 `list`、物件或 `array`，另一個同時讀取：每次看到的都是某一瞬間的內容。
-- `set` 的走訪順序、雜湊值相同的鍵、大量刪除後的 `dict`，都和 CPython 相同；用過即丟的物件會立刻釋放。
-- 沒有 GIL 時執行的機器碼能呼叫到哪些 CPython 函數，由 `tests/test_free_calls.py` 逐一核對。起因是一次真的當機：3.14.11 的 `tuple` 雜湊函數開始需要 GIL，3.14.4 不需要。
-- 主要防線逐一拿掉後，測試都會失敗。
+## Where it differs from Python
 
-**沒有測過的**
+In the default mode:
 
-- 超過 8 個執行緒、長時間執行（數小時）、記憶體耗盡時的行為。
-- 執行緒檢查工具（ThreadSanitizer、Helgrind）。
-- 其他處理器。ARM 的記憶體順序比 x86 寬鬆；依證明，私有物件只有一個執行緒使用，不受影響，但沒有實際測過。
-- 子直譯器、`fork` 與多執行緒混用、執行途中有訊號處理函式。
-- 實際的大型多執行緒程式。
+- `int` raises `OverflowError` beyond 64 bits. [Exact mode](language.md#exact-mode) avoids this.
+- After an `OverflowError`, a list that the loop was writing to may hold unfinished results.
+- `sum()` of no floats is `0.0`. A negative number to the power of a fraction raises `ValueError`.
 
-**目前只有這些函數會放開 GIL**：參數是數字、`str`，或只讀不改的資料：數字、`str`、數字 `tuple` 組成的 `list`、`dict`、`set`，簡單的原生物件，`buffer`（NumPy、`array`、`bytes`）；過程中只用自己建立的同類資料；回傳數字、`str` 或自己建立的這類物件。會改參數的函數，用到 `frozenset`、`bytes` 方法的函數，以及沒有型別標註的程式，都仍然拿著 GIL，答案不受影響，只是不會同時執行。
+In both modes:
 
-**2027-01-01 修正的錯誤，之前的版本都有，與多執行緒無關：**
+- An `int` passed where `float` is annotated becomes a float: `3` comes back as `3.0`.
+- A `list[int]` that a compiled function returns is not an instance of `list`, though it behaves like one.
+- An ordinary list assigned to a field of a `@native` object is copied, with a `RuntimeWarning`.
+- Fields that hold numbers start as 0.
+- A compiled loop cannot be interrupted with Ctrl-C.
+- A recursion deeper than Python allows may succeed.
+- After an exception, the variables of compiled functions are released sooner than in Python.
+- Patching the `builtins` module itself is not noticed. Replacing functions, methods and module variables is.
 
-- 函數收到普通的 `dict`，值是 `list` 或 `dict`（例如 `dict[str, list[int]]`），並修改裡面的 `list` 時，呼叫者看不到修改。`tests/test_inner_changes.py` 逐一檢查各種寫法。
-- 由 `dict` 做成的 `set`（`set(d)`、`s.update(d)` 等）走訪順序可能和 CPython 不同。見 `tests/test_set_order.py`。
-- 走訪 `dict` 途中刪掉又新增鍵時，沒有拋出 `RuntimeError`。見 `tests/test_dict_changes.py`。
+The complete list, with details, is in the [design notes](../design/en/readme-2027-01-01.md#known-limitations).
 
-另一個已知的差別與多執行緒無關：函數退回直譯執行時，把普通的 `list` 放進原生物件的欄位會複製一份，之後兩邊各改各的。這時會有 `RuntimeWarning`。
+## Mistakes that were corrected recently
 
-想避開這個功能：設環境變數 `FASTPY_FREE=off`。
+All of these were in the first published versions:
 
-## 證明保證到哪裡
+- 2027-01-01: when a function changed a list **inside** a given dict (`dict[str, list[int]]`), the caller did not see it.
+- 2027-01-01: a set made from a dict could have another order than in Python.
+- 2027-01-01: a loop over a dict that deletes and adds keys did not raise `RuntimeError`.
 
-Lean 檢查的是**關於中間語言模型的定理**。下列部分沒有證明，是我們相信並以測試支持的：
-
-- 從 Python 到中間語言的翻譯。
-- 每個中間碼指令在模型裡屬於哪一類的對照表。
-- 從中間語言到機器碼（LLVM）的翻譯，以及執行期的 C 程式。
-
-所以「已證明」不等於整個編譯器都驗證過。
-
-## 速度數字怎麼看
-
-- 都在同一台機器上量，部分是其他工作同時在跑時量的概略值，文件裡有註明。
-- 快很多的例子都有型別標註。沒有標註的一般程式和 CPython 差不多，Django 的測試慢約 4%。
-- 部分表格是較早的版本量的，日期寫在旁邊。
-
-## 已知問題
-
-[README 的「已知限制」](../README.md#已知限制)，以及[自己的 CPython 的限制](own-cpython.md#已知限制)。
+Found another one? Please open an [issue](https://github.com/tjwei/NoSorryPy/issues) with the function, the arguments, and the output with `FASTPY_MODE=off`.

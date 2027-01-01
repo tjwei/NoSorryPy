@@ -59,7 +59,7 @@
 2. 一邊是未修改的 CPython 3.14.4，一邊是我們的 Python 並全部編譯（`suite.py -a PYTHON`）。這比較嚴格，以它為準。
 
 - **Django 6.1.4**（SQLite，單行程）：19,749 項，沒有不同；1,567 項兩邊都略過，7 項兩邊都是預期中的失敗。`tests/compat/django.sh`
-- 其他套件：`tests/compat/suite.py`，清單見 [PACKAGES.md](../tests/compat/PACKAGES.md)。清單裡的數字是在未修改的 CPython 上加掛編譯器量的。用我們自己的 Python 依第 1 種方式跑過 224 個套件、440,393 項：8 個套件有不同，逐一查過，都是位址、時間、逾時或集合次序造成，不是編譯造成。第 2 種（2027-01-01）：230 個套件、551,382 項，結果不同的有 27 項（不計 `nbconvert`：環境缺檔，補上後重跑 0 項），目前沒有找到編譯造成的（`redis` 3 項還在重跑確認）：`urllib3` 21 項是 Ubuntu 已補而原版 3.14.4 沒有的安全修正（升級到 3.14.11 後我們通過），`rich` 2 項看集合的次序，`six` 1 項缺 `dbm.ndbm`。有 17 個套件通過的測試不到一半（缺伺服器、測試工具或測試檔），其中幾個修好設定後已重跑。
+- 其他套件：`tests/compat/suite.py`，清單見 [PACKAGES.md](../../tests/compat/PACKAGES.md)。清單裡的數字是在未修改的 CPython 上加掛編譯器量的。用我們自己的 Python 依第 1 種方式跑過 224 個套件、440,393 項：8 個套件有不同，逐一查過，都是位址、時間、逾時或集合次序造成，不是編譯造成。第 2 種（2027-01-01）：230 個套件、551,382 項，結果不同的有 27 項（不計 `nbconvert`：環境缺檔，補上後重跑 0 項），目前沒有找到編譯造成的（`redis` 3 項還在重跑確認）：`urllib3` 21 項是 Ubuntu 已補而原版 3.14.4 沒有的安全修正（升級到 3.14.11 後我們通過），`rich` 2 項看集合的次序，`six` 1 項缺 `dbm.ndbm`。有 17 個套件通過的測試不到一半（缺伺服器、測試工具或測試檔），其中幾個修好設定後已重跑。
 
 ## 代價
 
@@ -106,11 +106,11 @@
 
 | 修改 | 內容 |
 |---|---|
-| [0001](../cpython/patches/0001-share-code-with-extra-data.patch) | 帶有附加資料的程式碼物件可以分享給別的直譯器。編譯出的機器碼位址就放在附加資料裡 |
-| [0002](../cpython/patches/0002-enter-frame-with-exception.patch) | 直譯器可以接手一個「正在丟例外」的函式。用於執行到一半才開啟追蹤時 |
-| [0003](../cpython/patches/0003-returns-of-python-functions.patch) | 編譯過的 Python 函式返回時，不再被報告成 C 函式返回 |
-| [0004](../cpython/patches/0004-run-compiled.patch) | 啟動時就啟用編譯器，主程式也編譯。`FASTPY=0` 或 `-X fastpy=0` 關閉 |
-| [0005](../cpython/patches/0005-deep-recursion.patch) | C stack 用掉四分之三後，改由直譯器在自己的迴圈裡執行，不再耗用 C stack。遞迴可達 40 萬層 |
+| [0001](../../cpython/patches/0001-share-code-with-extra-data.patch) | 帶有附加資料的程式碼物件可以分享給別的直譯器。編譯出的機器碼位址就放在附加資料裡 |
+| [0002](../../cpython/patches/0002-enter-frame-with-exception.patch) | 直譯器可以接手一個「正在丟例外」的函式。用於執行到一半才開啟追蹤時 |
+| [0003](../../cpython/patches/0003-returns-of-python-functions.patch) | 編譯過的 Python 函式返回時，不再被報告成 C 函式返回 |
+| [0004](../../cpython/patches/0004-run-compiled.patch) | 啟動時就啟用編譯器，主程式也編譯。`FASTPY=0` 或 `-X fastpy=0` 關閉 |
+| [0005](../../cpython/patches/0005-deep-recursion.patch) | C stack 用掉四分之三後，改由直譯器在自己的迴圈裡執行，不再耗用 C stack。遞迴可達 40 萬層 |
 
 安裝與在 uv 專案裡使用，見[在 uv 專案裡使用](uv.md)。
 

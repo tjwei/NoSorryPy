@@ -2,7 +2,7 @@
 
 想法：同一件事常有兩種寫法，一種好讀，一種跑得快。只要證明兩者等價，編譯器就能把好讀的換成快的。把證明過的定理集中成一個庫，編譯器本身只負責「找到左邊、換成右邊」，新增一種最佳化就是新增一條定理。
 
-程式在 `fastpy/theorems/`，定理在 [`fastpy/theorems/library/`](../fastpy/theorems/library/)。
+程式在 `fastpy/theorems/`，定理在 [`fastpy/theorems/library/`](../../fastpy/theorems/library/)。
 
 ## 一條定理長什麼樣
 

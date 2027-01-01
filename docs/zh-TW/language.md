@@ -1,0 +1,159 @@
+# 語言
+
+[English](../language.md) | **繁體中文**
+
+編譯的函數就是一般的 Python 加型別標註。同一個檔案也能直接在 CPython（`FASTPY_MODE=off`）或 PyPy 執行。
+
+把 `@native` 寫在函數或類別上。沒有寫的仍是一般的 Python 函數，兩種可以互相呼叫。
+
+## 型別
+
+| 標註 | 在編譯後的程式裡 |
+|---|---|
+| `int` | 64 位元機器整數 |
+| `float` | 64 位元浮點數，和 Python 相同 |
+| `bool` | 一個位元組 |
+| `str`、`bytes` | Python 自己的物件 |
+| `list[int]`、`list[float]`、`list[bool]` | 數字本身，一個接一個 |
+| `list[T]` | 參考，每一項都確定是 `T` |
+| `dict[K, V]`、`set[T]`、`frozenset[T]` | 和 Python 相同，順序也相同 |
+| `tuple[int, float]` | 裡面是數字時，直接放在暫存器 |
+| `X \| None` | |
+| `Callable[[int], int]` | 把函數當成值 |
+| 加了 `@native` 的類別 | 固定的欄位，數字直接存放 |
+| `buffer[T]`、`buffer[T, 2]` | 別人的記憶體，見 [NumPy 與 buffer](buffers.md) |
+| `object` | 任何東西。由 Python 處理，速度也和 Python 一樣 |
+
+參數要標註，類別的欄位也要。區域變數和回傳值通常不用，型別由程式內容得出。
+
+較窄的數字（`i32`、`u8`、`u64`、`f32`……）可以從 `fastpy` 匯入。
+
+## 整數
+
+`int` 是 64 位元。放不下的結果會拋 `OverflowError`，不會默默繞回。迴圈仍然快，因為編譯器先試著證明數字放得下，證得出就省掉檢查。
+
+對 2 的次方取餘數，照 Python 的習慣寫就好，不需要檢查：
+
+```python
+from fastpy import native
+
+
+@native
+def step(x: int) -> int:
+    return (x * 1103515245 + 12345) & 0x7FFFFFFF
+
+
+print(step(42))
+```
+
+```text
+1250496027
+```
+
+需要更大的整數時有三種做法：
+
+- 精確模式，見下節
+- 用 `@jit` 代替 `@native`：整個函數使用和 Python 一樣沒有上限的整數
+- 讓那個函數留給 Python
+
+## 精確模式
+
+```python
+__fastpy_exact__ = True                    # 對這個模組的所有 @native 函數有效
+
+from fastpy import native
+
+
+@native
+def power(x: int, n: int) -> int:
+    r = 1
+    for _ in range(n):
+        r *= x
+    return r
+
+
+print(power(3, 30), power(3, 50))
+```
+
+```text
+205891132094649 717897987691852588770249
+```
+
+數字放不下時，Python 從那個敘述接手，變數保持當時的值，做過的事不會重做。只要都放得下，代價很小：21 個官方程式在精確模式花 C 的 2.5 倍時間，預設模式是 2.3 倍。
+
+在精確模式裡，參數的型別和標註不符也不是錯誤，會改由 Python 執行那個函數。
+
+限制：`@native` 類別的欄位和原生 list 的內容，在精確模式裡也只有 64 位元。`async def` 和用到 `buffer` 的函數不編譯。
+
+## list 與 dict
+
+- 在編譯的函數裡，`[]`、`[0] * n`、`{}` 和推導式會建立原生容器。
+- Python 傳進來的一般 `list`、`dict` 會先轉換，改動再寫回去，每一項約 10 ns。有型別不符的項目時，改由 Python 執行那個函數。
+- 函數回傳的 `list[int]` 是原生 list。用起來、比較起來都像 list，但 `isinstance(x, list)` 是 `False`。在意的話用 `list(x)`。
+
+## 類別
+
+```python
+from fastpy import native
+
+
+@native
+class Body:
+    x: float
+    v: float
+
+    def __init__(self, x: float, v: float):
+        self.x = x
+        self.v = v
+
+    def step(self, dt: float) -> None:
+        self.x += self.v * dt
+
+
+@native
+def run(bodies: list[Body], steps: int) -> float:
+    for _ in range(steps):
+        for b in bodies:
+            b.step(0.01)
+    return sum(b.x for b in bodies)
+
+
+print(round(run([Body(0.0, 1.0), Body(1.0, 2.0)], 1000), 6))
+```
+
+```text
+31.0
+```
+
+- 只有標註過的欄位，每個欄位有固定的型別；指派別種型別會拋 `TypeError`。
+- 沒有寫 `__init__` 時，會自動有一個依序接收各欄位的版本。
+- 繼承、`super()`、`staticmethod`、`classmethod`、`__add__` 這類運算子、`__del__` 都可以用。
+- 把一般的 list 指派給 `list[int]` 欄位會複製一份，並有 `RuntimeWarning` 提醒。
+
+dataclass、`NamedTuple`、`defaultdict` 還不是原生型別。
+
+## 語法
+
+會編譯的：
+
+- `for`、`while`、`if`、`match`、`with`、`try`／`except`／`finally`、`raise … from`、`assert`、`del`、`:=`、`global`、`nonlocal`
+- list、set、dict 推導式與產生器運算式，切片、解包、連鎖比較
+- 所有種類的參數、預設值、`*args`、`**kwargs`、`f(*xs, **d)`
+- 產生器：`yield`、`yield from`、`send`
+- 巢狀函數、`lambda`、closure、函數裡的 `import`
+- f-string，以及 `str`、`list`、`dict`、`set` 的方法
+- `math`、`time`、`random`
+
+留給 Python 執行、答案相同的：`async` 產生器與推導式、`except*`、t-string、在 closure 上寫 `@native`。設 `FASTPY_VERBOSE=1` 可以看到是哪些函數。
+
+有些語法雖然會編譯，但幾乎不比 CPython 快，因為值必須是 Python 物件：`*args`、把 closure 傳來傳去再呼叫、`sort(key=…)`、`send`。
+
+## 型別從哪裡來
+
+不想寫標註的話，可以讓工具提議，它會印出加上型別的程式：
+
+```bash
+python -m fastpy.core.infer script.py
+```
+
+型別也可以放在另外的檔案，這樣不用改套件就能編譯它，見[執行程式的幾種方式](running-programs.md#把型別放在另外的檔案)。

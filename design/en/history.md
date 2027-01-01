@@ -1,0 +1,94 @@
+# History
+
+[繁體中文](../zh-TW/history.md) | [All design notes](../README.md)
+
+What was tried, what was decided, and what changed. Speed figures are from the day they were measured; "times of C" means running time divided by that of a C program doing the same work.
+
+## The ideas that led the way
+
+These came up in discussion, and everything else follows from them.
+
+| Date | Decision | Why |
+|---|---|---|
+| 12-26 | `int` is a machine integer | An object as a loop index blocks nearly every optimisation |
+| 12-26 | C is the yardstick: at most three times its running time | "Faster than CPython" says little |
+| 12-26 | Annotations are assumed, other changes to the source are not | |
+| 12-27 | LLVM is the backend, generated C only a reference | "Python skin, C bones" was seen as a trap |
+| 12-27 | Any fact about a program that a machine has checked may be used for speed, whoever wrote the proof | |
+| 12-27 | Missing syntax is added at once; correct and usable comes before fast | A fast compiler that cannot run the program is of no use |
+| 12-28 | The compiler is a small core plus a library of theorems | A new optimisation is a new theorem, not a new pass |
+| 12-28 | Modes, optimisations, checks and type inference are all statements to be proved | "No GIL", "no Python", "no side effect" are the same kind of thing |
+| 12-29 | Random comparison is optional where there is a proof | |
+| 12-30 | The goal is a system that can take CPython's place | CPython's library, objects and code are reused; the compiled part grows; we may patch CPython |
+| 01-01 | Django is for compatibility, not for speed | Its time is too hard to analyse |
+| 01-01 | A conjecture may be used as a hypothesis, but must always be traceable | |
+| 01-01 | Thread safety becomes a complete piece of its own, with its conditions listed | It is useful by itself |
+
+## 2026-12-26: does it work at all?
+
+- The first compiler translated typed Python to C. 43 programs took 1.26 times the time of C; with Python's unlimited integers it was 3.57 times. This settled the question about native integers.
+- 17 official pyperformance programs (21 results), annotated by hand: 14.9 times as fast as CPython, 1.45 times as fast as PyPy.
+- CPython's own JIT on the same programs: 0.97 times the speed of its interpreter in 3.14, 1.14 times in 3.15.
+
+## 2026-12-27: a second compiler, and real packages
+
+- A new pipeline with its own intermediate language and LLVM. The old one stays as a fallback.
+- **Object mode**: any Python bytecode is compiled, and the semantics stay the same. Without types this brings little, about 1.0 to 1.1 times CPython. The first hope, that removing the interpreter would be enough, was wrong.
+- The test suites of 213 PyPI packages gave the same results compiled and interpreted, except 3 tests that are random themselves.
+- `buffer`: loops over NumPy memory at the speed of C.
+- First notes on proofs: [Proofs](proofs.md), [analysis](proofs-analysis.md), [Bend 2 and Rattle](bend2-rattle.md). Measured: leaving out all overflow and index checks gains only 8%. So proofs must give more than that: types, vectorised and parallel loops.
+- [The untyped experiment](untyped-experiment.md): types are inferred and then verified. Good on our own programs (27.7 times CPython), poor on unseen ones (1.5 times), mostly because of missing syntax.
+- **Exact mode**: Python's answer in every case.
+
+## 2026-12-28: theorems
+
+- When a number does not fit, Python takes over **in the middle** of a function instead of starting again.
+- Three rounds of syntax: exceptions, `with`, generators, all kinds of parameters. Unseen official programs went from 2.9 to 7.3 times CPython.
+- All 21 official programs got a C version: 7.3 times of C at first, 4.6 by the end of the day.
+- [The theorem library](theorems.md): a rule in Python, a proof in Lean. The first larger one, `push`, runs a generator as a loop: 62 → 5.3 ns for each item.
+
+## 2026-12-29: modes and premises
+
+- `no_side_effect`, `no_python`, `no_gil`, `known_types`, `parallel` became claims that are proved or refused with a line. See [Modes](modes.md).
+- Premises, also found by the compiler itself. Contradictory premises are reported.
+- Objects on the stack (`stack`) and two loops made into one (`fuse`): raytrace 20 → 5.7 times of C.
+- Discussion: if `1 = 0` cannot be derived, this does not show that the premises are free of contradictions. Hence three answers: contradictory, consistent with an example, not decided.
+
+## 2026-12-30: speed, then a change of direction
+
+- `lend`, `bare`, `apart`, `once`, `borrow`: 4.2 → 2.6 times of C on the official programs. Go and ray tracing were also measured at a size of 5 seconds.
+- Tried and **not** adopted: aligning loops (the mean does not change), giving back references without counting (a gain of 0.1 to 0.5%), a pool for generator objects (slower).
+- New direction: [our own CPython 3.14](own-cpython.md).
+
+## 2026-12-31: our own CPython
+
+- CPython 3.14.4 with five patches compiles everything that it runs. 27 of 47,226 official tests fail.
+- The whole test suite of Django, 19,749 tests, gives the same results.
+- Exact mode accepts the syntax of 99.2% of a sample of functions of the standard library (72.9% the day before).
+- Price: compiled functions now have real interpreter frames, which cost exact mode 6%. Kept, because correctness comes first.
+
+## 2027-01-01: threads, and publication
+
+- Small loops without types had been 1.5 times **slower** than the interpreter. Causes: unoptimised code, assertions of CPython left on, free lists not used. Now about 1.4 times as fast.
+- 230 packages and 551,382 tests compared with ordinary CPython. No known difference comes from compiling.
+- CPython updated to 3.14.11, for the security fixes.
+- Conjectures, tracked by Lean's own list of axioms.
+- [Threads](threads.md): functions with a proof run without the GIL. In four steps on one day: numbers and own objects; arguments that are only read; dicts, sets and tuples; strings, and returning what was made.
+- Found on the way, and corrected: changes to a list inside a given dict were lost; the order of a set made from a dict; a dict changed during a loop over it.
+- Published as NoSorryPy under the Apache License 2.0. Other names considered were ProofPy and LemmaPy; the second was taken.
+- The documentation was divided: [for users](../../docs/README.md), and these notes.
+
+## Lessons
+
+Most of these cost a day or a wrong claim:
+
+1. **A random test with no errors means nothing until you count how often the new code really ran.** Several times everything had quietly gone to Python.
+2. **Take each safeguard away, and see a test fail.** If none does, the test is missing.
+3. **Rerun all old tests, with new random seeds, after the last edit.** A test written for a new pass missed bugs which older ones found at once.
+4. **Before building an optimisation, remove its cost by hand and measure.** Two guesses about reference counts and boxed floats were wrong.
+5. **The place of code in memory changes the speed of a loop by 10 to 30%**, in the worst case 2.2 times, in C as well. Compare several places, or use a change that should do nothing as a control.
+6. **The theorems were right; the mistakes were in the code that checks their conditions.** Test that part hardest.
+7. **Compare the speed with the state before the whole round**, not with the last copy. One program had become 30 times slower unnoticed, as its answers were right.
+8. **A correct fix in a path that is rarely taken can slow down the one that is taken always.**
+9. **Test on every Python that is supported.** A function of CPython that needed no GIL in 3.14.4 needed it in 3.14.11.
+10. **Measure on a quiet machine**, and say on which one.

@@ -1,6 +1,6 @@
 # 想法與動機
 
-這份文件記錄專案背後的概念，給人看的解釋。實際做到哪裡以 [theorems.md](theorems.md) 和 [README](../README.md) 為準。
+這份文件記錄專案背後的概念，給人看的解釋。實際做到哪裡以 [theorems.md](theorems.md) 和 [README](readme-2027-01-01.md) 為準。
 
 ## 同一個題目，在不同的空間裡
 
