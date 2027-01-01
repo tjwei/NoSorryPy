@@ -127,7 +127,7 @@ When it cannot be proved, it states the reason and line number, for example `it 
 
 **A few string tasks give up midway**, take back the GIL and are rerun by the original version, with the same answer: for example letters such as `ß` and `ǆ` that have special lengths or rules when changing case, and a few floating-point numbers that are hard to print with `repr`. When the same function often gives up, releasing is tried less and less.
 
-**Not yet possible**: modifying arguments, `frozenset`, methods of `bytes`, `%` formatting, containers whose values can be `None`, sorting `tuple`s, reading and writing module variables, and programs without type annotations that are executed in object mode.
+**Not yet possible**: modifying arguments, methods of `bytes`, `%` formatting, containers whose values can be `None`, sorting `tuple`s, reading and writing module variables, and programs without type annotations that are executed in object mode.
 
 ## 4. How it executes
 

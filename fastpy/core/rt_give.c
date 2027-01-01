@@ -1,7 +1,8 @@
 /* What a call that ran without the GIL gives back: made of Python's own memory now, from the objects that the call has made for itself (with the GIL again).
    What was one object is one object again.  own_memo is empty at first and has what has been made so far. */
 static Ro n_dict_new(i64,i64); static Ro c_list_new(i64,i64);
-static PyObject*own_give(PyObject*o,int deep){ int kind=own_kind(o); if(OWN_COUNT(o)<0) return Py_NewRef(PyUnicode_CheckExact(o)?fixed_of(o):o); if(deep>200) return NULL;
+static PyObject*own_give(PyObject*o,int deep){ for(int i=0;i<own_tops;i++) if(own_top[i].copy==o) return Py_NewRef(own_top[i].of);      /* (an argument, which nobody has changed) */
+    if(own_whole(o)) return NULL; int kind=own_kind(o); if(OWN_COUNT(o)<0) return Py_NewRef(PyUnicode_CheckExact(o)?fixed_of(o):o); if(deep>200) return NULL;
     if(own_memo.n){ i64 k=own_slot(o); if(own_memo.at[k]) return Py_NewRef(own_memo.at[k+1]); } PyObject*c=NULL;
 #define MADE(x) if(!(c=(x))) return NULL; if(own_note(o,c)) goto bad;
 #define GIVE(to,from) { PyObject*v_=own_give(from,deep+1); if(!v_) goto bad; to=v_; }
@@ -14,7 +15,7 @@ static PyObject*own_give(PyObject*o,int deep){ int kind=own_kind(o); if(OWN_COUN
     else if(kind==DICT){ NDict*s=(NDict*)o,*d; Ro r=n_dict_new(s->kt,s->vt); if(r.e) return NULL; MADE(r.v) d=(NDict*)c; if(!s->idx) return c; NEnt*e=PyMem_Calloc((size_t)s->cap,sizeof(NEnt)); int32_t*x=PyMem_Malloc((size_t)(s->mask+1)*4); if(!e||!x){ PyMem_Free(e); PyMem_Free(x); goto bad; }
         memcpy(x,s->idx,(size_t)(s->mask+1)*4); d->ent=e; d->idx=x; d->mask=s->mask; d->cap=s->cap; d->used=s->used;
         for(i64 i=0;i<s->nent;i++){ NEnt v=s->ent[i]; if(v.h!=NDEAD){ PyObject*k=NULL; if(s->kt=='O') GIVE(k,v.k.o) if(s->vt=='O'){ PyObject*w=own_give(v.v.o,deep+1); if(!w){ Py_XDECREF(k); goto bad; } v.v.o=w; } if(k) v.k.o=k; } e[i]=v; d->nent=i+1; } }
-    else if(kind==SET){ PySetObject*s=(PySetObject*)o,*d; MADE(PySet_New(NULL)) d=(PySetObject*)c; d->finger=s->finger; i64 n=s->mask+1; if(s->table!=s->smalltable){ setentry*t=PyMem_Calloc((size_t)n,sizeof(setentry)); if(!t) goto bad; d->table=t; d->mask=s->mask; }
+    else if(kind==SET){ PySetObject*s=(PySetObject*)o,*d; int whole=Py_TYPE(o)==&PyFrozenSet_Type; MADE(whole?PyFrozenSet_New(NULL):PySet_New(NULL)) d=(PySetObject*)c; if(whole) d->hash=s->hash; else d->finger=s->finger; i64 n=s->mask+1; if(s->table!=s->smalltable){ setentry*t=PyMem_Calloc((size_t)n,sizeof(setentry)); if(!t) goto bad; d->table=t; d->mask=s->mask; }
         for(i64 i=0;i<n;i++){ setentry*e=&s->table[i]; if(!e->key) continue; if(e->hash==-1) d->table[i].key=Py_NewRef(_PySet_Dummy); else { GIVE(d->table[i].key,e->key) d->used++; } d->table[i].hash=e->hash; d->fill++; } }
     else if(kind==THING&&!((StructType*)Py_TYPE(o))->tintmask){ MADE(RT->struct_alloc(Py_TYPE(o))) cell*f=((StructObj*)o)->f,*g=((StructObj*)c)->f; u64 m=((StructType*)Py_TYPE(o))->objmask; for(i64 i=0;i<((StructType*)Py_TYPE(o))->nslots;i++) if(!(m>>i&1)) g[i]=f[i]; for(;m;m&=m-1){ int i=__builtin_ctzll(m); if(f[i].o) GIVE(g[i].o,f[i].o) } }
     return c;

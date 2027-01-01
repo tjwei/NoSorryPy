@@ -1187,7 +1187,7 @@ def fill_sets(f):
     FS = ("frozenset", INT)
 
     def later(i):
-        return i.op in ("call", "part") or i.op == "rt" and i.mode == "fs_op" or i.op == "load" and i.mode in bare or i.op == "copy" and any(isinstance(a, Temp) and a.n in temps for a in i.args)
+        return i.op in ("call", "part") or i.op == "rt" and i.mode in ("fs_op", "o_fs_op") or i.op == "load" and i.mode in bare or i.op == "copy" and any(isinstance(a, Temp) and a.n in temps for a in i.args)
     if not any(i.dst and i.dst.ty == FS for b in f.blocks for i in b.ins):
         return
     bare = {x for x, t in f.params if t == FS}       # the locals and temporaries that may be such sets
@@ -1202,12 +1202,17 @@ def fill_sets(f):
         if len(bare) == n:
             break
     for b in f.blocks:
-        out, done = [], set()
+        out, done, give = [], set(), {i.args[2].n for i in b.ins if i.op == "rt" and i.mode == "gil_give"}        # (gil_give completes it)
         for i in [*b.ins, b.term]:
-            if not (i.op in ("store", "retain", "release", "call", "same") or i.op == "rt" and i.mode[:3] == "fs_" or i.op == "copy" and i.dst.ty == FS or i.op == "ret" and not f.entry):
+            if not (i.op == "copy" and i.dst.n in give or i.op in ("store", "retain", "release", "call", "same") or i.op == "rt" and i.mode.removeprefix("o_")[:3] == "fs_" or i.op == "rt" and i.mode in ("o_drop", "gil_give") or i.op == "copy" and i.dst.ty == FS or i.op == "ret" and not f.entry):
                 for a in {y.n: y for x in i.args for y in (x if isinstance(x, tuple) else (x,)) if isinstance(y, Temp) and y.n in temps}.values():
                     if a.n not in done:
                         done.add(a.n)
-                        out.append(Instr("rt", [a], None, "fs_fill", None, i.line))
+                        out.append(Instr("rt", [a], None, "o_fs_fill" if f.name.endswith("$o") else "fs_fill", None, i.line))       # ($o: runs without the GIL, free.py)
             out.append(i)
         b.ins = out[:-1]
+    for b in f.blocks:                               # without the GIL: all of $o, and what comes after gil_go in $free
+        modes = [i.mode for i in b.ins if i.op == "rt"] if f.name.endswith("$o") or f.name.endswith("$free") and b.name == "go" else []
+        if "fs_fill" not in modes[modes.index("gil_go") if "gil_go" in modes else 0:]:
+            continue
+        raise AssertionError(f"{f.name}: fs_fill needs the GIL")

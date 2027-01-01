@@ -19,7 +19,8 @@ import warnings
 from .lower import Lifted, all_args
 
 PURE = {"get", "items", "keys", "values", "index", "count", "copy"}
-READERS = {len, sum, min, max, any, all, sorted, enumerate, zip, reversed, list, tuple, set, str, repr, print}
+READERS = {len, sum, min, max, any, all, sorted, enumerate, zip, reversed, list, tuple, set, frozenset, str, repr, print, bool, bytes, bytearray, isinstance}
+LAZY = {map, filter}                                 # read the items later: fine for somebody who takes them all at once
 
 
 ITEM = {"nlist": 2, "list": 1, "ndict": 4, "dict": 2}      # where the type of a list or dict has that of its items or values
@@ -116,6 +117,14 @@ class Uses:
             return self.use(call, d - 1) if not isinstance(out, ast.Expr) else None
         raise _Escape
 
+    def taken(self, e):
+        """Are all items of e used up before the next thing happens?"""
+        p = self.parent[id(e)]
+        if isinstance(p, ast.Call) and isinstance(p.func, ast.Attribute):
+            return p.func.attr == "join" and isinstance(p.func.value, ast.Constant)
+        f = self.info.fn.__globals__.get(p.func.id, getattr(builtins, p.func.id, None)) if isinstance(p, ast.Call) and isinstance(p.func, ast.Name) and p.func.id not in self.stored | self.args else None
+        return e in getattr(p, "args", ()) and any(f is r for r in (list, tuple, set, frozenset, sum, min, max, any, all, sorted))
+
     def use(self, e, d):
         p = self.parent[id(e)]
         if isinstance(p, ast.Subscript) and p.value is e:
@@ -165,7 +174,7 @@ class Uses:
             self.mutated |= mutates(p.info, all_args(p.info.saved)[i].arg, self.types[d], self.fns, self.seen)
         elif self.is_dict(d) and isinstance(p, ast.Starred) and isinstance(self.parent[id(p)], (ast.List, ast.Tuple, ast.Set)):
             pass                                         # (its keys)
-        elif d == 1 and (isinstance(p, ast.BinOp) or isinstance(p, ast.AugAssign) and p.value is e or isinstance(p, ast.Starred) and isinstance(self.parent[id(p)], (ast.List, ast.Tuple, ast.Set))):
+        elif d == 1 and (isinstance(p, ast.BinOp) or isinstance(p, ast.AugAssign) and p.value is e or isinstance(p, ast.FormattedValue) or isinstance(p, ast.Starred) and isinstance(self.parent[id(p)], (ast.List, ast.Tuple, ast.Set, ast.Call))):
             pass                                         # makes a new object out of the elements
         elif isinstance(p, ast.Call) and isinstance(p.func, ast.Attribute) and (how := getattr(self.info, "looks", {}).get(place(p))) and (d == 1 or self.is_dict(d) and "=" not in how):
             pass                                         # out.extend(xs), s.union(d): only what is in it goes there
@@ -173,7 +182,7 @@ class Uses:
             f = self.info.fn.__globals__.get(p.func.id, getattr(builtins, p.func.id, None))
             callee = self.fns.get(f) if type(f) is type(self.info.jf) else None
             if callee is None:
-                if not (f is len or d == 1 and any(f is r for r in READERS) or self.is_dict(d) and any(f is r for r in KEYED)):
+                if not (f is len or d == 1 and (any(f is r for r in READERS) or any(f is r for r in LAZY) and self.taken(p)) or self.is_dict(d) and any(f is r for r in KEYED)):
                     raise _Escape
                 return
             if callee.saved is None or p.keywords:

@@ -316,7 +316,7 @@ def words_change(xs: list[str]) -> int:
     xs.sort()
     return 0
 '''
-WANT = {"set_both": None, "set_or_to": "it changes 's'", "set_update": "it changes 's'", "set_pops": "it changes 's'", "set_clears": "it changes 's'", "set_maybe": "it changes 's'", "copy_changes": "it changes 'd'", "update_changes": "it changes 'd'", "copy_own": None, "set_back": "it gives back 's'", "set_with": None, "frozen": "",
+WANT = {"set_both": None, "set_or_to": "it changes 's'", "set_update": "it changes 's'", "set_pops": "it changes 's'", "set_clears": "it changes 's'", "set_maybe": "it changes 's'", "copy_changes": "it changes 'd'", "update_changes": "it changes 'd'", "copy_own": None, "set_back": "it gives back 's'", "set_with": None, "frozen": None,
         "numbers": None, "objects": None, "nested": None, "recursive": None, "through": None, "takes": None, "changes": "it changes 'xs'", "row": "it changes 'm'", "kept": "it changes 'xs'", "looks": None, "back": "it changes 'a'", "through_changes": "it changes 'xs'", "swapped": "it changes 'xs'", "views": None, "sets": "", "table": None,
         "words": None, "tables": None, "dict_changes": "it changes 'd'", "set_changes": "it changes 's'", "in_dict": "it changes 'xs'", "constant": "", "text_keys": None, "gives": None, "prints": "", "module": "variable of the module",
         "loud": "__del__", "link": "", "deep": "(in 'prints')", "text": None, "count": None, "shown": None,

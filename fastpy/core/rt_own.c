@@ -28,8 +28,24 @@ static inline i64*own_cap(PyObject*l){ return own_plain(l)?(i64*)&((PyListObject
 static inline int own_list(PyObject*o){ PyTypeObject*t=Py_TYPE(o); return t==&PyList_Type||t==RT->nlist['i']||t==RT->nlist['d']||t==RT->nlist['?']; }
 /* A dict that compiled code knows as one of Python (dict[str, list[int]] ...: objects as keys and as values) is a table of ours here, with Python's type: only own_copy and own_give see the two kinds */
 static int own_dict(PyTypeObject*t){ if(t==&PyDict_Type) return 1; for(const char*k="iO";*k;k++) for(const char*v="iud?O";*v;v++) if(t==RT->ndict[(int)*k][(int)*v]&&!(*k=='O'&&*v=='O')) return 1; return 0; }
-enum { LIST, TUPLE, LEAF, TEXT, SET, DICT, THING, OTHER };  /* LEAF: a number in an object */
-static int own_kind(PyObject*o){ PyTypeObject*t=Py_TYPE(o); return t==&PyUnicode_Type?TEXT:own_list(o)?LIST:t==&PyTuple_Type?TUPLE:t==&PyLong_Type||t==&PyFloat_Type||t==&PyBool_Type?LEAF:t==&PySet_Type?SET:Py_TYPE(t)==RT->structmeta?THING:own_dict(t)?DICT:OTHER; }
+/* frozenset[int]: see rt_set.c */
+static PyTypeObject Later;
+#define PSET(o) ((PySetObject*)(o))
+#define IS_LATER(o) (Py_TYPE(o)==&Later)
+#define L_LEFT(o) (PSET(o)->smalltable[0].key)       /* the operands, the operator, and how many Laters are below */
+#define L_RIGHT(o) (PSET(o)->smalltable[1].key)
+#define L_OP(o) (PSET(o)->smalltable[0].hash)
+#define L_DEPTH(o) (PSET(o)->smalltable[1].hash)
+enum { LATER_DEPTH=24, LATER_POOL=256 };
+static __attribute__((noinline)) int fs_scan(PyObject*o,u64*m){ PySetObject*s=PSET(o); if(!s->used){ *m=0; return 1; }
+    if(s->finger) return 0; u64 v=0; if(s->used<=64) for(Py_ssize_t i=0;i<=s->mask;i++){ PyObject*k=s->table[i].key; if(!k||s->table[i].hash==-1) continue;
+        if(!PyLong_CheckExact(k)||!_PyLong_IsCompact((PyLongObject*)k)) goto other; i64 x=_PyLong_CompactValue((PyLongObject*)k); if((u64)x>63) goto other; v|=1ull<<x; }
+    if(__builtin_popcountll(v)==s->used){ s->finger=(Py_ssize_t)v; *m=v; return 1; }
+other: s->finger=s->used==1?3:1; return 0; }
+static inline int fs_mask(PyObject*o,u64*m){ u64 f=(u64)PSET(o)->finger; if(IS_LATER(o)||f&&__builtin_popcountll(f)==PSET(o)->used){ *m=f; return 1; } return fs_scan(o,m); }
+static i64 n_fs_len(PyObject*o); static Rb n_fs_cmp(PyObject*a,PyObject*b,i64 op); static Ri n_fs_least(PyObject*o,i64 max);
+enum { LIST, TUPLE, LEAF, TEXT, SET, DICT, THING, LATER, OTHER };  /* LEAF: a number in an object */
+static int own_kind(PyObject*o){ PyTypeObject*t=Py_TYPE(o); return t==&PyUnicode_Type?TEXT:own_list(o)?LIST:t==&PyTuple_Type?TUPLE:t==&PyLong_Type||t==&PyFloat_Type||t==&PyBool_Type?LEAF:t==&PySet_Type||t==&PyFrozenSet_Type?SET:t==&Later?LATER:Py_TYPE(t)==RT->structmeta?THING:own_dict(t)?DICT:OTHER; }
 static void own_free(PyObject*o){ int k=own_kind(o); if(k==LEAF){ own_num_free(o); return; } Own*w=OWN(o); if(k==LIST) free(*own_data(o)); else if(k==DICT){ free(((NDict*)o)->idx); free(((NDict*)o)->ent); } else if(k==SET&&((PySetObject*)o)->table!=((PySetObject*)o)->smalltable) free(((PySetObject*)o)->table); w->prev->next=w->next; w->next->prev=w->prev; own_now--; free(w); }
 /* Copies of what the call is given (theorems/library/threads.lean, copied): made while this thread has the GIL, and only read.  What was one object is one object again. */
 typedef struct Raw { struct Raw*next; i64 pad[7]; } Raw;
@@ -64,7 +80,7 @@ static PyObject*own_copy(PyObject*o,int deep){ if(OWN_COUNT(o)<0) return own_kin
         Py_ssize_t i=0; PyObject*k,*v; while(PyDict_Next(o,&i,&k,&v)){ PyObject*a=own_copy(k,deep+1),*b=a?own_copy(v,deep+1):NULL; Py_hash_t h; if(!b||(h=own_hash(a))==-1) return NULL; NEnt*e=own_insert((NDict*)c,hash_obj(h)); if(!e) return NULL; e->k.o=a; e->v.o=b; } }
     else if(kind==DICT){ NDict*d=(NDict*)o,*e; if(own_pay(60+d->cap*6)||!(c=own_make(sizeof(NDict),Py_TYPE(o)))||own_note(o,c)) return NULL; e=(NDict*)c; if(own_tables(e,d)) return NULL;
         for(i64 i=0;i<d->nent;i++) if(d->ent[i].h!=NDEAD){ if(d->kt=='O'&&!(e->ent[i].k.o=own_copy(d->ent[i].k.o,deep+1))) return NULL; if(d->vt=='O'&&!(e->ent[i].v.o=own_copy(d->ent[i].v.o,deep+1))) return NULL; } }
-    else if(kind==SET){ PySetObject*s=(PySetObject*)o,*t; i64 n=s->mask+1; if(own_pay(60+n*3)||!(c=own_make(sizeof(PySetObject),&PySet_Type))) return NULL; t=(PySetObject*)c; t->hash=-1; t->table=t->smalltable;
+    else if(kind==SET){ PySetObject*s=(PySetObject*)o,*t; i64 n=s->mask+1; if(own_pay(60+n*3)||!(c=own_make(sizeof(PySetObject),Py_TYPE(o)))) return NULL; t=(PySetObject*)c; t->hash=-1; t->table=t->smalltable;
         if(n>PySet_MINSIZE&&!(t->table=calloc((size_t)n,sizeof(setentry)))){ t->table=t->smalltable; return NULL; } t->mask=s->mask; t->fill=s->fill; t->used=s->used; if(own_note(o,c)) return NULL;
         for(i64 i=0;i<n;i++){ t->table[i].hash=s->table[i].hash; if(s->table[i].key&&!(t->table[i].key=s->table[i].hash==-1?(PyObject*)&own_gone:own_copy(s->table[i].key,deep+1))) return NULL; } }
     else if(kind!=THING) return NULL;
@@ -105,6 +121,7 @@ static void own_gone_(PyObject*o,i64 c){ if(Py_TYPE(o)==&PyLong_Type||Py_TYPE(o)
     int k=own_kind(o); if(k==LIST){ if(own_plain(o)){ PyObject**p=*own_data(o); for(i64 i=Py_SIZE(o);i--;) n_o_drop(p[i]); } }
     else if(k==TUPLE) for(i64 i=Py_SIZE(o);i--;) n_o_drop(PyTuple_GET_ITEM(o,i));
     else if(k==DICT) own_empty((NDict*)o);
+    else if(k==LATER){ n_o_drop(L_LEFT(o)); n_o_drop(L_RIGHT(o)); }
     else if(k==SET){ PySetObject*s=(PySetObject*)o; for(i64 i=0;i<=s->mask;i++) if(s->table[i].key&&s->table[i].hash!=-1) n_o_drop(s->table[i].key); }
     else if(k==THING){ cell*f=((StructObj*)o)->f; for(u64 m=((StructType*)Py_TYPE(o))->objmask;m;m&=m-1){ cell*x=f+__builtin_ctzll(m); PyObject*v=x->o; x->o=NULL; n_o_drop(v); } }
     if(!c) own_free(o); }
@@ -122,15 +139,22 @@ static Ro n_o_tuple(i64 n,PyObject**a){ PyObject*t=own_make(sizeof(PyTupleObject
     for(i64 i=0;i<n;i++){ own_keep(a[i]); PyTuple_SET_ITEM(t,i,a[i]); } return (Ro){0,t}; }
 /* The hash that Python gives.  Its own function for tuples looks at the state of the thread, which there is only with the GIL (since 3.14.11), so that this is done here (Objects/tupleobject.c) */
 static Py_hash_t own_hash_(PyObject*o);
+/* A frozenset (Objects/setobject.c, frozenset_hash_impl); also a set, as `s in d` asks for the frozenset with the same items */
+static Py_hash_t own_set_hash(PySetObject*s){ if(s->hash!=-1) return s->hash;
+#define MIX(h) ((((u64)(h)^89869747UL)^((u64)(h)<<16))*3644798167UL)
+    u64 h=0; for(i64 i=0;i<=s->mask;i++) if(s->table[i].key&&s->table[i].hash!=-1) h^=MIX(s->table[i].hash); h^=((u64)s->used+1)*1927868237UL; h^=(h>>11)^(h>>25); h=h*69069U+907133923UL; if(h==(u64)-1) h=590923713UL;
+#undef MIX
+    if(Py_TYPE(s)==&PyFrozenSet_Type) s->hash=(Py_hash_t)h; return (Py_hash_t)h; }
+static int own_below(PyObject*s,PyObject*o);
 static inline Py_hash_t own_hash(PyObject*o){ if(PyLong_CheckExact(o)&&PyUnstable_Long_IsCompact((PyLongObject*)o)){ Py_hash_t h=PyUnstable_Long_CompactValue((PyLongObject*)o); return h==-1?-2:h; } return own_hash_(o); }
-static Py_hash_t own_hash_(PyObject*o){ if(PyUnicode_CheckExact(o)){ PyASCIIObject*s=(PyASCIIObject*)o; return s->hash!=-1?s->hash:(s->hash=Py_HashBuffer(PyUnicode_DATA(o),s->length*PyUnicode_KIND(o))); } if(!PyTuple_CheckExact(o)) return Py_TYPE(o)->tp_hash(o); PyTupleObject*t=(PyTupleObject*)o; if(t->ob_hash!=-1) return t->ob_hash;
+static Py_hash_t own_hash_(PyObject*o){ if(PyUnicode_CheckExact(o)){ PyASCIIObject*s=(PyASCIIObject*)o; return s->hash!=-1?s->hash:(s->hash=Py_HashBuffer(PyUnicode_DATA(o),s->length*PyUnicode_KIND(o))); } if(own_kind(o)==SET) return own_set_hash((PySetObject*)o); if(!PyTuple_CheckExact(o)) return Py_TYPE(o)->tp_hash(o); PyTupleObject*t=(PyTupleObject*)o; if(t->ob_hash!=-1) return t->ob_hash;
     u64 a=2870177450012600261ull; for(i64 i=0;i<Py_SIZE(o);i++){ a+=(u64)own_hash(PyTuple_GET_ITEM(o,i))*14029467366897019727ull; a=a<<31|a>>33; a*=11400714785074694791ull; }
     a+=(u64)Py_SIZE(o)^(2870177450012600261ull^3527539ull); return t->ob_hash=a==-1ull?1546275796:(Py_hash_t)a; }
 /* 1, 0, or -1: only Python knows.  (PyObject_RichCompare needs the GIL.) */
 static int own_same(PyObject*a,PyObject*b){ if(a==b) return 1; if(Py_TYPE(a)!=Py_TYPE(b)) return -1;
     if(PyLong_CheckExact(a)){ PyLongObject*x=(PyLongObject*)a,*y=(PyLongObject*)b; return x->long_value.lv_tag==y->long_value.lv_tag&&!memcmp(x->long_value.ob_digit,y->long_value.ob_digit,(size_t)_PyLong_DigitCount(x)*sizeof(digit)); }
     if(PyUnicode_CheckExact(a)) return n_str_eq(a,b);
-    if(PyFloat_CheckExact(a)) return PyFloat_AS_DOUBLE(a)==PyFloat_AS_DOUBLE(b); if(PyBool_Check(a)) return 0; if(!PyTuple_CheckExact(a)) return -1;
+    if(PyFloat_CheckExact(a)) return PyFloat_AS_DOUBLE(a)==PyFloat_AS_DOUBLE(b); if(PyBool_Check(a)) return 0; if(Py_TYPE(a)==&PyFrozenSet_Type) return ((PySetObject*)a)->used!=((PySetObject*)b)->used||own_set_hash((PySetObject*)a)!=own_set_hash((PySetObject*)b)?0:own_below(a,b); if(!PyTuple_CheckExact(a)) return -1;
     if(Py_SIZE(a)!=Py_SIZE(b)) return 0; for(i64 i=0;i<Py_SIZE(a);i++){ int r=own_same(PyTuple_GET_ITEM(a,i),PyTuple_GET_ITEM(b,i)); if(r!=1) return r; } return 1; }
 /* dicts with native storage: as in _rt.c */
 static int own_grow(NDict*d){ i64 z=8,sz=16,cap; while(z<3*d->used) z<<=1; cap=z*2/3;      /* (as in nd_grow) */
@@ -171,8 +195,9 @@ static int own_resize(PySetObject*s,i64 least){ i64 n=PySet_MINSIZE,old=s->mask;
     s->mask=n-1; s->table=to; s->fill=s->used; u64 mask=(u64)n-1;
     for(setentry*e=from;e<=from+old;e++) if(e->key&&e->hash!=-1){ u64 p=(u64)e->hash,i=p&mask; setentry*t; for(;;){ t=&to[i]; if(!t->key) break; if(i+9<=mask){ int j=0; for(;j<9;j++) if(!(++t)->key) break; if(j<9) break; } p>>=5; i=(i*5+1+p)&mask; } *t=*e; }
     free(big); return 0; }
-static Ro n_o_set_new(PyObject*it){ if(it) return BAD(Ro); PyObject*o=own_make(sizeof(PySetObject),&PySet_Type); if(!o) return BAD(Ro); PySetObject*s=(PySetObject*)o; s->mask=PySet_MINSIZE-1; s->table=s->smalltable; s->hash=-1; return (Ro){0,o}; }
+static Ro own_set_new(PyTypeObject*t){ PyObject*o=own_make(sizeof(PySetObject),t); if(!o) return BAD(Ro); PySetObject*s=(PySetObject*)o; s->mask=PySet_MINSIZE-1; s->table=s->smalltable; s->hash=-1; return (Ro){0,o}; }
 static void keys_place(setentry*to,u64 mask,PyObject*k,Py_hash_t h);
+static Ro n_o_set_new(PyObject*it){ return it?BAD(Ro):own_set_new(&PySet_Type); }
 #include "rt_sets.c"
 static i64 n_o_set_next(PyObject*o,i64 i){ PySetObject*s=(PySetObject*)o; for(;i<=s->mask;i++){ PyObject*k=s->table[i].key; if(k&&s->table[i].hash!=-1){ own_key=k; return i+1; } } return -1; }
 static PyObject*n_o_pd_key(void){ return own_key; }

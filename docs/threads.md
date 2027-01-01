@@ -70,12 +70,12 @@ print(count([1, 5, 9], 6))
 
 | | Allowed |
 |---|---|
-| Take | numbers, `str`, `buffer`, and `list`, `dict`, `set`, `tuple` and `@native` objects made of these, **if it only reads them** |
-| Make and change | its own `list`, `dict`, `set` (with operators such as `\|` and `&`, `update`, `pop` and the rest), `tuple`, `str` and `@native` objects |
+| Take | numbers, `str`, `buffer`, and `list`, `dict`, `set`, `frozenset`, `tuple` and `@native` objects made of these, **if it only reads them** |
+| Make and change | its own `list`, `dict`, `set` (with operators such as `\|` and `&`, `update`, `pop` and the rest), `frozenset`, `tuple`, `str` and `@native` objects |
 | Call | other `@native` functions that keep to the same rules, also itself |
 | Return | numbers, `str`, and what it has made itself |
 
-Not yet, so that the GIL stays: changing an argument, variables of the module, `frozenset`, methods of `bytes`, `%` formatting, containers that may hold `None`, sorting tuples, functions without types.
+Not yet, so that the GIL stays: changing an argument, variables of the module, methods of `bytes`, `%` formatting, containers that may hold `None`, sorting tuples, functions without types.
 
 **Another thread may change the argument meanwhile.** The function still sees it as it was at one moment: it works on a copy, which is made before the GIL is released.
 

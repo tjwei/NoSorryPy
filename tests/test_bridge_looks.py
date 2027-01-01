@@ -41,6 +41,16 @@ def changed(d: dict[int, int], xs: list[int]) -> int:
     xs.append(len({0}.union(d)))
     return HERE
 @native
+def readers(xs: list[int], ws: list[str], k: int) -> list[str]:
+    a = frozenset(xs)
+    b = list(map(abs, xs))
+    return [str(HERE + k), str(len(a)), str(sorted(a)), str(b), f"{xs}", f"{ws!r:>40}", "-".join(map(str, xs)), str(bool(xs)), str(sorted(frozenset(ws)))]
+@native
+def late(xs: list[int], k: int) -> list[int]:
+    it = map(abs, xs)
+    xs.append(k)
+    return [HERE, *it]
+@native
 def once(s: set[int], t: set[int], n: int) -> int:
     s.symmetric_difference_update(t)
     return n * n + HERE
@@ -57,10 +67,11 @@ def holds_dict(d: dict[str, list[int]], k: int) -> int:
     r["a"].append(k)
     return len(r)
 '''
-CALLS = lambda EXACT: [("union", ({5: 1, 70: 2, 6: 3}, [9, 8, 70])), ("union", ({}, [])), ("keys", ({"a": [1], "b": [2], "c": []}, {"a": "", "x": ""})), ("extend", ([4, 5], [1.5, 2.5])), ("joined", (["a", "bc", "é"],)), ("joined", ([],)),
+CALLS = lambda EXACT: [("union", ({5: 1, 70: 2, 6: 3}, [9, 8, 70])), ("union", ({}, [])), ("keys", ({"a": [1], "b": [2], "c": []}, {"a": "", "x": ""})), ("extend", ([4, 5], [1.5, 2.5])), ("joined", (["a", "bc", "é"],)), ("readers", ([-5, 7, 7, 70, -1], ["b", "a", "b"], 9)), ("late", ([-1, 2], -3)),
+         ("joined", ([],)),
          ("once", ({1, 2}, {2, 3}, 5)), *([("once", ({1, 2}, {2, 3}, 2**40))] if EXACT else []),
          ("updated", ({"a": 1, "b": 2}, {"b": 3, "c": 4})), ("changed", ({1: 2}, [3, 4])), ("holds", ([[1], [2]], 5)), ("holds_dict", ({"a": [1], "b": []}, 5))]
-DEEP = {"holds", "holds_dict"}                       # an inner list goes into another one: these are still for Python
+DEEP = {"holds", "holds_dict", "late"}               # an inner list goes into another one, or what reads a list lives on: these are still for Python
 
 
 def load(exact):

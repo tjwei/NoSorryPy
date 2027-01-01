@@ -28,7 +28,7 @@ MODULE = "<module>"
 # runtime functions on own lists, strings and objects that have a twin which needs no GIL (rt_own.c, rt_text.c)
 TWINS = {"list_new": "o_list_new", "list_repeat": "o_list_repeat", "list_grow": "o_list_grow", "pop": "o_pop", "extend": "o_extend", "new": "o_new", "tuple": "o_tuple",
          **{x: "o_" + x for x in ("dict_new", "dict_clear", "dict_copy", "dict_update", "nd_find", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_new", "set_add", "set_has", "set_del", "set_next", "set_len",
-                                  "pd_key", "pd_get", "pd_set", "pd_next", "pd_val", "dict_keys", "set_copy", "set_pop", "rich", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool",
+                                  "pd_key", "pd_get", "pd_set", "pd_next", "pd_val", "dict_keys", "set_copy", "frozen_new", "fs_op", "fs_cmp", "fs_len", "fs_least", "fs_has", "fs_next", "fs_fill", "set_pop", "rich", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool",
                                   "chr", "char", "str_int", "str_float", "str_obj", "repr", "str_cat", "str_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord", "slice", "binop", "format", "list_del", "list_insert",
                                   "list_find", "list_count", "sort", "to_list", "reverse", "concat")},
          "str_eq": "str_eq", "find_int": "find_int", "find_float": "find_float"}      # (these three need none as they are)
@@ -36,14 +36,14 @@ PLACES = {"place", "vacant", "fresh"}                # objects on the stack (sta
 LOOKS = {"cget", "nfind", "eat", "ecount", "elive", "ekey", "eget", "tget", "lget", "llen", "lcap", "fget", "isnull", "copy", "same", "chkty", "typeis", "select", "index", "raiseif"}
 SETS = {"lset", "lsetlen", "fset", "eset"}
 GROWS = {"list_grow", "pop", "extend", "dict_clear", "dict_update", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_add", "set_del", "set_pop", "pd_set", "list_del", "list_insert", "sort", "reverse"}              # of TWINS: change their first operand
-FINDS = {"nd_find", "pd_get", "pd_next", "pd_val", "dict_keys", "set_has", "set_next", "set_len", "rich", "pd_key", "unbox_int", "unbox_float", "unbox_bool",
+FINDS = {"fs_cmp", "fs_len", "fs_least", "fs_has", "fs_next", "fs_fill", "nd_find", "pd_get", "pd_next", "pd_val", "dict_keys", "set_has", "set_next", "set_len", "rich", "pd_key", "unbox_int", "unbox_float", "unbox_bool",
          "str_eq", "str_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord", "list_find", "list_count", "find_int", "find_float"}      # of TWINS: only read
 HANDS = {"pack", "rest_call", "rest_resume"}         # for Python, which goes on in the middle of a function (resume.py)
 SPREADS = {"dict_copy", "dict_update"}               # of TWINS: what is in their operands goes somewhere, they themselves do not
 VIEWS = {"blen", "bget", "bslice"}                   # of buffers
 SPEC = re.compile(r"([^{}]?[<>^=])?[-+ ]?0?[0-9]{0,6},?(\.[0-9]{1,2})?[dxXbofFe%s]?")      # what o_format knows
 WORDS = {"str": "a string", "bytes": "a bytes object", OBJ: "an object of any type", "list": "a list of things that are not known well enough", "dict": "a dict with such keys or values", "set": "a set of such things",
-         "frozenset": "a frozenset", "opt": "a value that can be None", "obj": "an object of a class that has a __del__, or fields of other types than those that are possible here",
+         "frozenset": "a frozenset of such things", "opt": "a value that can be None", "obj": "an object of a class that has a __del__, or fields of other types than those that are possible here",
          "array": "an array", "fn": "a function", "any": "a value of unknown type", "buf": "a buffer", "tuple": "a tuple", "sub": "a part of a list"}
 
 
@@ -52,15 +52,15 @@ def words(t):
 
 
 def data(t):
-    """Numbers, strings, and tuples of them: nothing can change them"""
-    return t in NUMBERS or t == STR or ir.is_tuple(t) and len(t) > 1 and all(map(data, t[1:]))
+    """Numbers, strings, and tuples and frozensets of them: nothing can change them"""
+    return t in NUMBERS or t == STR or (ir.is_tuple(t) and len(t) > 1 or ir.head(t) == "frozenset" and type(t) is tuple) and all(map(data, t[1:]))
 
 
 def own_type(t, classes, seen=()):
     """Can all of an object of this type be made, kept and freed without Python?"""
     if ir.head(t) == "list" and type(t) is tuple:
         return t[1] in NUMBERS or own_type(t[1], classes, seen)
-    if t == STR or ir.is_tuple(t):
+    if t == STR or ir.is_tuple(t) or ir.head(t) == "frozenset":
         return data(t)
     if ir.head(t) == "set" and type(t) is tuple:
         return data(t[1])
@@ -72,13 +72,14 @@ def own_type(t, classes, seen=()):
     return False
 
 
-def is_set(t):
-    return ir.head(t) == "set" and type(t) is tuple and data(t[1])
+def is_set(t, both=True):
+    """both: a frozenset, too"""
+    return (ir.head(t) == "set" or both and ir.head(t) == "frozenset") and type(t) is tuple and data(t[1])
 
 
 def items(t):
     """Something with data as its items that own_step knows"""
-    return ir.head(t) in ("list", "set", "dict") and type(t) is tuple and data(t[1]) or ir.is_tuple(t) and data(t)
+    return ir.head(t) in ("list", "set", "frozenset", "dict") and type(t) is tuple and data(t[1]) or ir.is_tuple(t) and data(t)
 
 
 def parts(t):
@@ -234,7 +235,7 @@ class Look:
             return {(True, OWN), (False, OWN), (False, FIXED)}, set(), set()
         if o in PLACES:
             return write
-        self.changes(o in SETS or o == "rt" and m in GROWS or o == "bset", i.args[0] if i.args else None)
+        self.changes(o in SETS or o == "rt" and m in GROWS and ir.head(getattr(i.args[0], "ty", None)) != "frozenset" or o == "bset", i.args[0] if i.args else None)      # (only one that is being made gets items)
         if o == "same" and all(getattr(a, "ty", None) == STR for a in i.args):
             raise Common("it asks if two strings are the same object")
         if o == "vrt" and m == "method":
@@ -243,7 +244,7 @@ class Look:
                 for a in i.args[2:]:
                     if not items(a.ty):
                         raise Common(f"it uses the method '{name}' of a set with {words(a.ty)}")
-                self.changes(name in SET_CHANGES, i.args[1])
+                self.changes(name in SET_CHANGES and is_set(x, False), i.args[1])
                 return {*looks, (True, OWN)}, {(OWN, OWN)}, set()
             if x != STR or name not in TEXT:
                 raise Common(f"it uses the method '{name}' of {words(x)}" if name else "it calls Python")
@@ -253,7 +254,7 @@ class Look:
         if o == "rt" and m == "set_new" and not (isinstance(i.args[0], Const) and i.args[0].v is None):
             raise Common("it makes a set out of something else")
         if o == "rt" and m == "binop":
-            self.changes(is_set(i.args[1].ty) and i.args[0].v >= 7, i.args[1])
+            self.changes(is_set(i.args[1].ty, False) and i.args[0].v >= 7, i.args[1])
         if o == "rt" and m in FINDS:
             return looks, set(), set()
         if o in SETS or o == "rt" and m in TWINS or o == "vrt" and m in ("tuple", "concat"):
