@@ -5,7 +5,8 @@
 Every version runs in a process of its own; its answer must be the one of the C program.
   cpython   the official program, untouched
   inferred  types found by fastpy.core.infer, native integers (benchmarks/untyped/official)
-  exact     the same, always with Python's answer (benchmarks/untyped/official-exact)"""
+  exact     the same, always with Python's answer (benchmarks/untyped/official-exact)
+  pypy      the official program with PyPy, if PYPY says where it is; it gets 3 seconds to become warm"""
 import importlib.util
 import io
 import json
@@ -19,6 +20,9 @@ here = os.path.dirname(os.path.abspath(__file__))
 top = os.path.dirname(os.path.dirname(here))
 packages = os.path.join(top, ".venv/lib/python3.14/site-packages")
 WAYS = {"cpython": os.path.join(packages, "pyperformance/data-files/benchmarks"), "inferred": os.path.join(top, "benchmarks/untyped/official"), "exact": os.path.join(top, "benchmarks/untyped/official-exact")}
+PYPY = os.environ.get("PYPY")
+if PYPY:
+    WAYS["pypy"] = WAYS["cpython"]
 
 
 def fnv(data):
@@ -202,7 +206,8 @@ SCIMARK = {"sor", "sparse_mat_mult", "monte_carlo", "lu", "fft"}
 TIMED = {"barnes_hut", "generators", "meteor_contest", "sparse_mat_mult", "lu", "fft"}           # these time themselves and leave out the preparation, as the official run does
 
 
-def worker(way, name, secs=0.25):
+def worker(way, name):
+    secs = 3 if way == "pypy" else 0.25
     path = os.path.join(WAYS[way], "bm_" + ("scimark" if name in SCIMARK else name), "run_benchmark.py")
     s = importlib.util.spec_from_file_location("bench", path)
     m = sys.modules["bench"] = importlib.util.module_from_spec(s)
@@ -224,7 +229,7 @@ def measure(job):
     way, name, core = job
     env = {**os.environ, "PYTHONPATH": os.pathsep.join((top, packages))}
     try:
-        p = subprocess.run(["taskset", "-c", str(core), sys.executable, __file__, "--worker", way, name], capture_output=True, text=True, timeout=110, env=env)
+        p = subprocess.run(["taskset", "-c", str(core), PYPY if way == "pypy" else sys.executable, __file__, "--worker", way, name], capture_output=True, text=True, timeout=110, env=env)
         r = json.loads(p.stdout.splitlines()[-1]) if p.returncode == 0 else {"error": p.stderr.strip()[-300:]}
     except subprocess.TimeoutExpired:
         r = {"error": "timeout"}
@@ -277,12 +282,12 @@ def main(args):
         rows.append((n, c[n][0], t))
     rows.sort(key=lambda x: -x[2].get("inferred", 0) / x[1])
     cell = lambda v: "–" if v is None else f"{v:.3g}" if v < 100 else f"{v:.0f}"
-    print("| program | C ms | CPython ms | inferred ms | exact ms | CPython / C | inferred / C | exact / C |\n|---|--:|--:|--:|--:|--:|--:|--:|")
+    print("| program | C ms | " + " | ".join(f"{w} ms" for w in WAYS) + " | " + " | ".join(f"{w} / C" for w in WAYS) + " |\n|---|--:" + "|--:" * 2 * len(WAYS) + "|")
     for n, base, t in rows:
         print(f"| {n} | {cell(base)} | " + " | ".join(cell(t.get(w)) for w in WAYS) + " | " + " | ".join(cell(t[w] / base if w in t else None) for w in WAYS) + " |")
     q = {w: sorted(t[w] / b for _, b, t in rows if w in t) for w in WAYS}
-    print("| **geometric mean** | | | | | " + " | ".join(f"**{math.exp(sum(map(math.log, v)) / len(v)):.3g}**" for v in q.values()) + " |")
-    print("| **median** | | | | | " + " | ".join(f"**{v[len(v) // 2]:.3g}**" for v in q.values()) + " |")
+    print("| **geometric mean** |" + " |" * (len(WAYS) + 1) + " " + " | ".join(f"**{math.exp(sum(map(math.log, v)) / len(v)):.3g}**" for v in q.values()) + " |")
+    print("| **median** |" + " |" * (len(WAYS) + 1) + " " + " | ".join(f"**{v[len(v) // 2]:.3g}**" for v in q.values()) + " |")
     print(f"\n{len(names)} programs, {bad} wrong answers or failures")
     if args:
         return

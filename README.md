@@ -21,7 +21,7 @@ These are what we build by. Not every part is there yet: [what exactly is proved
 
 ## What follows from them
 
-- 🚀 **Speed close to C.** Add `@native` to an annotated function. Official benchmarks run in a median of 2.5 times the time of C, where CPython takes 85 times.
+- 🚀 **Speed close to C.** Add `@native` to an annotated function. Official benchmarks run in a median of 2.8 times the time of C, where CPython takes 81 times.
 - 🧵 **Plain threads, all your cores.** Functions that are proved thread-safe run without the GIL. No locks to add, no second version of Python to install.
 - 🛡️ **Never a silently wrong number.** A native integer that does not fit raises an error, or switch to `exact` and get Python's big integers.
 - 🔎 **Types that count.** An annotation decides how a value is stored, and the compiler checks it against the code before anything runs.
@@ -99,7 +99,13 @@ The library is still small, so this works for some patterns and not yet for all.
 
 ![Running time of 21 official pyperformance results compared with C](docs/images/speed.svg)
 
-Each line is one official benchmark program. The median is 2.5 times the time of C; for CPython it is 85 times. The annotations were added to these programs by our own inference tool. [All numbers, and how they were measured](docs/performance.md).
+Each line is one official benchmark program. The median is 2.8 times the time of C; for CPython it is 81 times. The annotations were added to these programs by our own inference tool. [All numbers, and how they were measured](docs/performance.md).
+
+And compared with other ways to be fast:
+
+![Mean running time of 12 small programs compared with C](docs/images/languages.svg)
+
+The picture leaves out a 13th program, because there is no Numba version of it, and it is one that we lose: at making and throwing away many small objects, Node.js and PyPy are more than twice as fast as NoSorryPy. [Each program, and where we lose](docs/performance.md#compared-with-nodejs-numba-and-pypy)
 
 Programs **without** type annotations can be compiled too, but run at about the speed of CPython.
 

@@ -13,9 +13,13 @@ text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans TC","Noto 
 </style>"""
 
 # program: (CPython, NoSorryPy), as times of C.  2027-01-01
-SPEED = {"meteor_contest": (42.3, 5.72), "hexiom": (67.7, 5.2), "nqueens": (85.4, 4.63), "chaos": (93.3, 4.42), "generators": (133, 4.36), "float": (36.4, 3.59), "scimark_sor": (358, 3), "deltablue": (24.4, 2.92),
-         "richards_super": (102, 2.74), "richards": (94.2, 2.71), "raytrace": (237, 2.51), "spectral_norm": (182, 2.19), "fannkuch": (18.2, 2.11), "scimark_lu": (1161, 1.75), "go": (17.4, 1.68), "scimark_sparse": (155, 1.52),
-         "scimark_fft": (241, 1.43), "nbody": (20.1, 1.31), "barnes_hut": (54.7, 1.22), "scimark_monte_carlo": (40.7, 0.835), "pidigits": (4.21, 0.773)}
+SPEED = {"meteor_contest": (46.6, 6.14), "chaos": (103, 5.24), "hexiom": (69.3, 5.19), "nqueens": (81.5, 4.86), "generators": (131, 4.43), "float": (35.7, 3.77),
+         "deltablue": (27.4, 3.34), "scimark_sor": (378, 3.27), "richards_super": (105, 3.15), "richards": (89.7, 3.06), "raytrace": (273, 2.77), "fannkuch": (19.5, 2.34),
+         "spectral_norm": (219, 2.33), "go": (18, 1.94), "scimark_lu": (1.18e+03, 1.9), "scimark_sparse": (157, 1.83), "scimark_fft": (268, 1.69), "barnes_hut": (66.7, 1.49),
+         "nbody": (22.2, 1.4), "scimark_monte_carlo": (43.7, 0.907), "pidigits": (4.49, 0.869)}
+# mean time of 12 small programs, as times of C (benchmarks/languages/compare.py)
+LANGUAGES = [("NoSorryPy", 1.17), ("Numba 0.64", 1.50), ("Node.js 22", 1.92), ("PyPy 3.11", 3.44)]
+LANGUAGES_CPYTHON = 38
 # program: how many times as fast 8 jobs are with 8 threads as with 1
 THREADS = [(("Closest pair, NumPy array", "最近點對，NumPy 陣列"), 6.9), (("Formatting a table, strings", "用字串排表格"), 6.5), (("Edit distance, strings", "編輯距離，字串"), 6.2), (("Counting words, dict", "算字數，dict"), 5.9),
            (("Collatz with a cache, dict", "考拉茲猜想，用 dict 記錄"), 5.3), (("Grouping words, dict of lists", "把字分組，dict 裡放 list"), 2.0), (("Adding up a list once", "只加總一次 list"), 1.0)]
@@ -43,6 +47,21 @@ def speed(k):
         y = top + row * i + row / 2
         out += [text(left - 14, y + 4, n, "t", "end"), f'<line class="l" x1="{x(fast):.1f}" x2="{x(slow):.1f}" y1="{y}" y2="{y}"/>',
                 f'<circle class="b ring" cx="{x(slow):.1f}" cy="{y}" r="6"/>', f'<circle class="a ring" cx="{x(fast):.1f}" cy="{y}" r="6"/>']
+    return page(w, bottom + 34, title, out)
+
+
+def languages(k):
+    title = ("12 small programs: mean running time compared with C", "12 個小程式：平均執行時間和 C 相比")[k]
+    w, left, right, top, row = 760, 130, 690, 88, 34
+    x = lambda v: left + (right - left) * v / 4
+    bottom = top + row * len(LANGUAGES)
+    out = [text(24, 32, title, "t h"), text(24, 53, (f"shorter is faster; CPython 3.14 would need {LANGUAGES_CPYTHON}×, far outside this picture", f"越短越快；CPython 3.14 是 {LANGUAGES_CPYTHON} 倍，遠遠超出這張圖")[k], "s")]
+    for v in range(5):
+        out += [f'<line class="g" x1="{x(v):.1f}" x2="{x(v):.1f}" y1="{top - 4}" y2="{bottom}"/>', text(x(v), bottom + 18, "C = 1" if v == 1 else f"{v}×", "s", "middle")]
+    for i, (n, v) in enumerate(LANGUAGES):
+        y, e = top + row * i + 7, x(v)
+        out += [text(left - 12, y + 14, n, "t", "end"), f'<path class="{"b" if i else "a"}" d="M{left} {y}H{e - 4:.1f}a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4H{left}z"/>', text(e + 8, y + 14, f"{v:.1f}×")]
+    out.append(f'<line class="r" x1="{x(1):.1f}" x2="{x(1):.1f}" y1="{top - 8}" y2="{bottom}"/>')
     return page(w, bottom + 34, title, out)
 
 
@@ -87,7 +106,7 @@ def how(k):
     return page(760, 328, title, out)
 
 
-for name, f in (("speed", speed), ("threads", threads), ("how-it-works", how)):
+for name, f in (("speed", speed), ("languages", languages), ("threads", threads), ("how-it-works", how)):
     for k, end in enumerate(("", ".zh-TW")):
         with open(os.path.join(HERE, name + end + ".svg"), "w", encoding="utf-8") as out:
             out.write(f(k))
