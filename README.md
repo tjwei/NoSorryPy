@@ -546,4 +546,6 @@ python3 benchmarks/ir.py conv life                        # 與 C 的 LLVM IR �
 
 ## 授權
 
-本專案自己的程式還沒有選定授權。來自其他專案的部分與其授權見 [licenses](licenses/README.md)。
+本專案自己的程式採用 [Apache License 2.0](LICENSE)。
+
+來自其他專案的部分保留原本的授權與版權聲明，不改為 Apache：改自 CPython 的 `cpython/patches` 與 `fastpy/stdlib`（PSF 授權）、來自 pyperformance 的測試程式（MIT），以及 `examples/patches` 裡對其他套件的修改。完整清單見 [licenses](licenses/README.md)。

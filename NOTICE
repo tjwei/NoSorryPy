@@ -1,0 +1,13 @@
+NoSorryPy
+Copyright 2026-2027 The NoSorryPy authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Parts that come from other projects keep their own licences and copyright
+notices; licenses/README.md lists them. Among them:
+
+- cpython/patches and fastpy/stdlib are derived from CPython,
+  Copyright (c) 2001 Python Software Foundation; All Rights Reserved
+  (licenses/CPython.txt).
+- benchmarks/untyped/official* and benchmarks/pyperf/ported are derived from
+  pyperformance (licenses/pyperformance.txt).

@@ -9,4 +9,8 @@
 | `examples/patches/hpack.diff` | hpack | [MIT](hpack.txt) |
 | `examples/patches/pypdf.diff` | pypdf | [BSD-3-Clause](pypdf.txt) |
 
-其餘是本專案自己的程式，目前還沒有選定授權。
+這些部分維持原本的授權與版權聲明；其中的修改也依同一授權提供。
+
+其餘是本專案自己的程式，採用 [Apache License 2.0](../LICENSE)。
+
+沒有放進這個專案、但安裝時會另外下載的：CPython 原始碼（PSF）與 llvmlite（BSD-2-Clause，內含 LLVM）。
