@@ -18,6 +18,7 @@ Put `@native` on a function or on a class. Functions without it stay ordinary Py
 | `list[T]` | references, each of them known to be a `T` |
 | `dict[K, V]`, `set[T]`, `frozenset[T]` | as in Python, with the same order |
 | `tuple[int, float]` | its items in registers, if they are numbers |
+| a class with `NamedTuple` | the same |
 | `X \| None` | |
 | `Callable[[int], int]` | a function as a value |
 | a class with `@native` | fixed fields, numbers stored directly |
@@ -82,6 +83,8 @@ print(power(3, 30), power(3, 50))
 When a number does not fit, Python goes on from that statement, with the values that the variables have at that moment. Nothing that was done is done twice. As long as everything fits, this costs little: on the 21 official programs exact mode takes 2.5 times the time of C, and the default mode 2.3 times.
 
 An argument of another type than annotated is no error in exact mode either: Python runs the function.
+
+An `int` given where a `float` is annotated becomes a `float`, also in exact mode: Python would print `2`, compiled code prints `2.0`. Items of tuples are the exception, they stay as they are.
 
 Limits: fields of `@native` classes and items of native lists have 64 bits also in exact mode. `async def` and functions with `buffer` are not compiled.
 
@@ -173,7 +176,47 @@ What `dataclasses` makes is compiled too: `__init__`, comparisons, `__hash__`, w
 - Objects with an `__eq__` of their own, as dataclasses have, can be keys of a compiled dict and items of a compiled set if `__eq__` and `__hash__` only look at fields, and the program does not change those fields after `__init__`. Python does the other functions.
 - `k ** n` of ints is a compiled int while `n` is not negative. In an exact program Python takes over when it is; by default the function is compiled this way only if one can see it (`2 ** len(xs)`, `2 ** (n & 63)`, `i` of a `range`).
 
-`NamedTuple`, `defaultdict`, `Counter` and `deque` are not yet native types. They work, at the speed of Python.
+### NamedTuple
+
+A class with `NamedTuple` needs no decorator. In compiled code its fields are separate values, like those of a tuple; an object is made only where Python may see it, or a list or dict holds it:
+
+```python
+from typing import NamedTuple
+
+from fastpy import native
+
+
+class Point(NamedTuple):
+    x: int
+    y: float = 0.5
+
+
+@native
+def total(n: int) -> float:
+    s = 0.0
+    for i in range(n):
+        p = Point(i)
+        s += p.x * p.y
+    return s
+
+
+@native
+def points(n: int) -> list[Point]:
+    return [Point(i, y=i * 0.5) for i in range(n)]
+
+
+print(total(1000), points(2))
+```
+
+```text
+249750.0 [Point(x=0, y=0.0), Point(x=1, y=0.5)]
+```
+
+- Python runs the methods of the class, also `_replace` and `_asdict`.
+- Left to Python: classes with an `__eq__`, `__hash__`, `__getitem__` … of their own, `collections.namedtuple(...)`, and classes of other modules.
+- A `Point` and a `tuple[int, float]` are different types, as Python shows them differently. They can be compared.
+
+`defaultdict`, `Counter` and `deque` are not yet native types. They work, at the speed of Python.
 
 ## Syntax
 

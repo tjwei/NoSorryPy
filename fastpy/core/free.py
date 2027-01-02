@@ -67,7 +67,7 @@ def free(funcs, names, classes, key="", table=None):
                 q.blocks(l.f.blocks)
                 new[g + "$o"] = o = uncounted(q.finish())
                 for i in (i for b in o.blocks for i in b.ins if i.op == "rt" and i.mode == "o_new"):           # how many fields it has, if that is known
-                    i.args.append(Const(len(classes[i.dst.ty[1]].fields) if type(i.dst.ty) is tuple and i.dst.ty[1] in classes else 0, INT))
+                    i.args.append(Const(len(classes[i.dst.ty[1]].fields) if isinstance(i.dst.ty, tuple) and i.dst.ty[1] in classes else 0, INT))
         records = [next(i.args[0] for b in e.blocks for i in b.ins if i.dst is a) for a, (_, t) in zip(calls[0].args, funcs[n].params) if is_buf(t)]
         new[n + "$free"] = either(funcs[n], n, zlib.crc32(f"{key}:{n}".encode()) % SITES + SOLO * any(makes(new[g + "$o"]) for g in p.looks))
         calls[0].mode = n + "$free"

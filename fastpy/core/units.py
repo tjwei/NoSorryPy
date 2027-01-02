@@ -8,7 +8,7 @@ import warnings
 
 import fastpy
 from .._build import CACHE, used
-from . import driver
+from . import driver, named as tuples
 from ..bridge import looks
 from .buffers import CPU, NAMES
 
@@ -139,7 +139,7 @@ def compile_(unit, rt):
         native = {n.name for n in tree.body if isinstance(n, ast.ClassDef) and isinstance(g.get(n.name), type) and "__fp_fields__" in g[n.name].__dict__ and g[n.name].__fp_nat__}
         left = {n for n, i in chosen.items() if unit.exact or annotated(i, n)}
         methods = {n: (i.node, i.name, dict(zip(i.fn.__code__.co_freevars, i.fn.__closure__ or ()))) for n, i in chosen.items() if "-" in n}
-        file = hint_file(tree, path, sorted(left), sorted(native), unit.exact, unit.guess, sorted((k, type(v).__name__) for k, v in g.items() if type(k) is str)) if NOTES else None
+        file = hint_file(tree, path, sorted(left), sorted(native), unit.exact, unit.guess, tuples.known(tree, g), sorted((k, type(v).__name__) for k, v in g.items() if type(k) is str)) if NOTES else None
         known_bad, known_boxed = hint(file) if file else ({}, {})
         known_bad = {n: x for n, x in known_bad.items() if n in left}
         left -= known_bad.keys()
@@ -222,7 +222,7 @@ def compile_(unit, rt):
                 unit.outer.add(key)
                 rt.watch(d, sys.intern(n), lambda _, new, key=key, unit=unit: unit.replaced(key, new), True)
             unit.base[key] = d[n]
-        for n in m.subs & m.watched:
+        for n in {*m.subs, *m.tupled} & m.watched:
             rt.watch_type(g[n], unit.changed)
         unit.class_consts |= {x for c in m.classes.values() for x in c.consts}
         stats["functions"] += len(m.funcs)

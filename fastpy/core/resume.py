@@ -25,7 +25,7 @@ import warnings
 
 from . import keys
 from .check import MODULE, imports
-from .ir import Const, Instr, OBJ, Temp, is_ref
+from .ir import Const, Instr, OBJ, Temp, is_ref, unnamed
 
 
 class Point:
@@ -375,11 +375,11 @@ class Resume:
                 if star is not None:                 # a, *b = c: b gets native storage
                     s = ast.copy_location(ast.Assign([r.visit(t) for t in n.targets], r.visit(n.value)), n)
                     x = star.value.id
-                    return ast.copy_location(ast.If(ast.Constant(True), [s, ast.Assign([name(x, True)], ast.Call(name("$native"), [name(x), ast.Constant(self.convert[id(star)])], []))], []), n)
+                    return ast.copy_location(ast.If(ast.Constant(True), [s, ast.Assign([name(x, True)], ast.Call(name("$native"), [name(x), ast.Constant(unnamed(self.convert[id(star)]))], []))], []), n)
             t = self.convert.get(id(n))
             if t is not None and not isinstance(n, ast.Starred):
                 kids = {f: [r.visit(x) if isinstance(x, ast.AST) else x for x in v] if isinstance(v, list) else r.visit(v) if isinstance(v, ast.AST) else v for f, v in ast.iter_fields(n)}
-                return ast.copy_location(ast.Call(name("$native"), [ast.copy_location(type(n)(**kids), n), ast.Constant(t)], []), n)
+                return ast.copy_location(ast.Call(name("$native"), [ast.copy_location(type(n)(**kids), n), ast.Constant(unnamed(t))], []), n)
         r = Replace(change)
         if self.calls:
             special = None
@@ -449,7 +449,7 @@ class Resume:
 
         def items(recipe):
             kind, *parts = recipe
-            return ITEMS[kind](*[items(p) if type(p) is tuple else next(more) if p is None else p for p in parts])
+            return ITEMS[kind](*[items(p) if isinstance(p, tuple) else next(more) if p is None else p for p in parts])
         loops = [itertools.chain((None,), items(r)) for _, r in self.loops]
         if self.point.again:
             next(loops[-1])

@@ -356,7 +356,7 @@ class Emit:
 
     def o_chkty(self, i):
         how = i.mode[1] if head(i.mode) == "opt" else i.mode
-        name = f"a tuple of {how[1]}" if head(how) == "tuple" else how[-1] if type(how) is tuple else how
+        name = how[2] if head(how) == "tuple" and len(how) == 3 else f"a tuple of {how[1]}" if head(how) == "tuple" else how[-1] if isinstance(how, tuple) else how
         o = self.v(i.args[0])
         say = 'rt_raise(0,"native int overflow")' if i.other else f"rt_bad_type({o},{quote(name + (' or None' if head(i.mode) == 'opt' else ''))})"
         self.w(f"if(COLD(!{self.is_a(i)})){{ {say}; goto {i.err.name}; }}")

@@ -123,7 +123,7 @@ class Touch:
             return self.no("it changes a field of an object")
         if o == "eset" or o == "rt" and i.mode[:3] in ("nd_", "pd_", "dic", "set"):
             return self.no("it uses a dict or set in a way that is not possible in several threads")
-        if o == "rt" and i.mode in ("list_new", "list_repeat", "new", "tuple_of", "slice", "slice_two") or o == "vrt" and i.mode == "tuple" or o == "gencall":
+        if o == "rt" and i.mode in ("list_new", "list_repeat", "new", "tuple_of", "slice", "slice_two") or o == "vrt" and i.mode in ("tuple", "named") or o == "gencall":
             return self.no("it makes a new object in every round")
         if o == "vrt" and i.mode[:5] == "print":
             return self.no("it prints")

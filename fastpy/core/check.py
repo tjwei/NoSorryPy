@@ -11,10 +11,10 @@ import os
 import sys
 from dataclasses import asdict, dataclass
 
-from . import match, records
+from . import match, named as tuples, records
 from .keys import keyed
 from ..theorems import apply as theorems
-from .ir import ARRAY, ANY, BOOL, BYTES, CHAR, FLOAT, INT, MATH, NONE, OBJ, STR, EXC, ELEM, head, is_buf, is_list, is_opt, is_ref, is_set, is_sub, is_tuple, show
+from .ir import ARRAY, ANY, BOOL, BYTES, CHAR, FLOAT, INT, MATH, NONE, OBJ, STR, EXC, ELEM, head, is_buf, is_list, is_named, is_opt, is_ref, is_set, is_sub, is_tuple, show
 
 NUM = (INT, FLOAT, BOOL)
 BUILTINS = {"len", "range", "abs", "min", "max", "int", "float", "bool", "str", "repr", "ord", "chr", "sum", "any", "all", "sorted", "list", "tuple", "set", "frozenset", "dict", "bytes",
@@ -60,17 +60,17 @@ def always(d):
 
 def wide(t):
     """The type for a place that outlives the expression: a single character becomes an ordinary str."""
-    return STR if t == CHAR else ("tuple", *map(wide, t[1:])) if is_tuple(t) else t
+    return STR if t == CHAR else t if is_named(t) else ("tuple", *map(wide, t[1:])) if is_tuple(t) else t
 
 
 def open_(t):
     """Is some item type in t still unknown?"""
-    return t == "?" or type(t) is tuple and any(map(open_, t[1:]))
+    return t == "?" or isinstance(t, tuple) and any(map(open_, t[1:]))
 
 
 def closed(t):
     """An empty list, dict or set that is used as an object holds any objects"""
-    return (t[0], *[ANY] * (len(t) - 1)) if type(t) is tuple and t[0] in ("list", "dict", "set", "frozenset") and open_(t) else t
+    return (t[0], *[ANY] * (len(t) - 1)) if isinstance(t, tuple) and t[0] in ("list", "dict", "set", "frozenset") and open_(t) else t
 
 
 def ends(body):
@@ -213,7 +213,7 @@ def holds(v, t, g, classes, depth=0):
     if h == "opt":
         return v is None or go(v, t[1])
     if h == "tuple":
-        return type(v) is tuple and len(v) == len(t) - 1 and all(map(go, v, t[1:]))
+        return type(v) is (g.get(t.name) if is_named(t) else tuple) and len(v) == len(t) - 1 and all(map(go, v, t[1:]))
     if h == "obj":
         return isinstance(g.get(t[1]), type) and isinstance(v, g[t[1]])
     if h == "list":
@@ -646,7 +646,8 @@ class Module:
             self.extfn = {k: (m, f) for k, (m, f) in self.extfn.items() if ours(m) and values.get(k) is getattr(sys.modules[m], f, self)}
             self.mathfn = {k: v for k, v in self.mathfn.items() if values.get(k) is getattr(math, v, self)}
         self.subs = {n.name for n in tree.body if isinstance(n, ast.ClassDef) and count.get(n.name) == 1 and list_in_all_but_name(n) and (values is None or still_a_list(values.get(n.name)))}
-        clss = [c for c in clss if c.name not in self.subs]
+        self.tupled = tuples.find(tree, count, values)
+        clss = [c for c in clss if c.name not in self.subs and c.name not in self.tupled]
         for c in clss:
             if count.get(c.name) != 1:
                 self.error("redefined", c, f"class '{c.name}' is defined twice")
@@ -694,7 +695,7 @@ class Module:
         or if the fields change after __init__: where Python finds an object whose hash is another one now depends on its table."""
         if t in (INT, FLOAT, BOOL, CHAR, STR, BYTES, NONE, "?"):
             return set()
-        if type(t) is tuple and head(t) in ("list", "dict", "set", "frozenset", "opt", "tuple"):
+        if isinstance(t, tuple) and head(t) in ("list", "dict", "set", "frozenset", "opt", "tuple"):
             parts = [self.quiet(x, seen) for x in t[1:]]
             return None if None in parts else set().union(*parts)
         if head(t) != "obj" or t[1] not in self.classes:
@@ -733,8 +734,8 @@ class Module:
                     if n.name == "__init__":
                         me = me, "init"
                 elif isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load):
-                    mine = isinstance(n.value, ast.Name) and n.value.id == (me[0] if type(me) is tuple else me)
-                    if not (mine and type(me) is tuple):
+                    mine = isinstance(n.value, ast.Name) and n.value.id == (me[0] if isinstance(me, tuple) else me)
+                    if not (mine and isinstance(me, tuple)):
                         self.sets.add((cls if mine else None, n.attr))
                 elif isinstance(n, ast.Name) and n.id in ("setattr", "delattr"):
                     self.sets.add((None, None))
@@ -1131,6 +1132,9 @@ class Module:
             return self.ann(self.aliases[a.id])
         if isinstance(a, ast.Name) and a.id in self.classes:
             return "obj", a.id
+        if isinstance(a, ast.Name) and a.id in self.tupled:
+            self.watched.add(a.id)
+            return tuples.type_of(self, a.id)
         if isinstance(a, ast.Name) and a.id == "object":
             return ANY
         if isinstance(a, ast.Subscript) and ast.unparse(a.value) in ("Callable", "typing.Callable") and isinstance(a.slice, ast.Tuple) and len(a.slice.elts) == 2 and isinstance(a.slice.elts[0], ast.List):
@@ -1207,10 +1211,10 @@ class Module:
         if is_opt(t):
             return self.ok(t[1], want)
         if is_tuple(t) and is_tuple(want):
-            return len(t) == len(want) and all(map(self.ok, t[1:], want[1:]))
+            return not is_named(t) and not is_named(want) and len(t) == len(want) and all(map(self.ok, t[1:], want[1:]))
         if head(t) == head(want) == "obj":
             return self.sub(t[1], want[1])
-        return head(t) == head(want) and type(t) is tuple and t[0] in ("list", "dict", "set", "frozenset") and open_(t) and all(x == "?" or x == y or open_(x) and self.ok(x, y) for x, y in zip(t[1:], want[1:]))
+        return head(t) == head(want) and isinstance(t, tuple) and t[0] in ("list", "dict", "set", "frozenset") and open_(t) and all(x == "?" or x == y or open_(x) and self.ok(x, y) for x, y in zip(t[1:], want[1:]))
 
     def plain_item(self, e, t):
         """str.join(e) with items of type t: does str.join have to look at them itself?"""
@@ -1235,10 +1239,10 @@ class Module:
                 return STR
         if head(a) == head(b) == "obj":
             return next((("obj", c.name) for c in self.classes[a[1]].mro() if self.sub(b[1], c.name)), None)
-        if is_tuple(a) and is_tuple(b) and len(a) == len(b):
+        if is_tuple(a) and is_tuple(b) and len(a) == len(b) and not is_named(a) and not is_named(b):
             js = [self.join(x, y) for x, y in zip(a[1:], b[1:])]
             return None if None in js else ("tuple", *js)
-        if head(a) == head(b) and type(a) is tuple and a[0] in ("list", "dict", "set", "frozenset") and (open_(a) or open_(b)):
+        if head(a) == head(b) and isinstance(a, tuple) and a[0] in ("list", "dict", "set", "frozenset") and (open_(a) or open_(b)):
             js = [self.join(x, y) if open_(x) or open_(y) else x if x == y else None for x, y in zip(a[1:], b[1:])]
             if None not in js:
                 return (a[0], *js)
@@ -2221,6 +2225,8 @@ class Checker:
                 return t
             if is_sub(raw[1] if is_opt(raw) else raw):
                 return self.dynamic(e)
+            if is_named(t):
+                return t[1 + t.fields.index(e.attr)] if e.attr in t.fields and isinstance(e.ctx, ast.Load) else self.dynamic(e)
             if head(t) == "obj":
                 c = self.m.classes[t[1]]
                 if e.attr in c.fields:
@@ -2591,14 +2597,14 @@ class Checker:
 
     def bad_keys(self, t):
         """A dict or set in the type t whose keys are no good"""
-        if type(t) is not tuple or t[0] not in ("list", "dict", "set", "frozenset", "opt", "tuple"):
+        if not isinstance(t, tuple) or t[0] not in ("list", "dict", "set", "frozenset", "opt", "tuple"):
             return None
         if t[0] in ("dict", "set", "frozenset") and self.has_object(t[1]) and self.m.quiet(t[1]) is None:
             return t
         return next(filter(None, map(self.bad_keys, t[1:])), None)
 
     def has_object(self, t):
-        return head(t) == "obj" or type(t) is tuple and t[0] in ("list", "dict", "set", "frozenset", "opt", "tuple") and any(map(self.has_object, t[1:]))
+        return head(t) == "obj" or isinstance(t, tuple) and t[0] in ("list", "dict", "set", "frozenset", "opt", "tuple") and any(map(self.has_object, t[1:]))
 
     def hashable(self, t, e):
         def good(k):
@@ -2856,6 +2862,8 @@ class Checker:
             t = self.plain(self.expr(f.value))
             if t is None:
                 return None
+            if is_named(t):
+                return self.python(e)
             if t == ANY or head(t) == "array":
                 return self.python(e, NONE if t != ANY and f.attr in ("append", "extend", "insert", "remove", "reverse", "byteswap", "clear", "frombytes", "fromlist") else ANY)
             if head(t) == "obj":
@@ -2897,6 +2905,8 @@ class Checker:
             return self.bind_args(e, self.m.funcs[name], 0)
         if name in self.m.classes:
             return self.construct(e, self.m.classes[name])
+        if name in self.m.tupled:
+            return tuples.construct(self, e, name)
         if name in self.m.mathfn:
             return self.mathcall(e, self.m.mathfn[name])
         if name in self.m.extfn:
@@ -3274,7 +3284,7 @@ class Checker:
                     ts = [self.expr(a) for a in e.args]
                     self.m.calls[id(e)] = "method", name, "", STR
                     return None if None in ts else STR
-            if self.m.ok(t, ANY) and hasattr({"list": list, "dict": dict, "set": set, "frozenset": frozenset, "tuple": tuple, STR: str, CHAR: str, BYTES: bytes, INT: int, FLOAT: float, BOOL: bool}.get(head(t) if type(t) is tuple else t), name):
+            if self.m.ok(t, ANY) and hasattr({"list": list, "dict": dict, "set": set, "frozenset": frozenset, "tuple": tuple, STR: str, CHAR: str, BYTES: bytes, INT: int, FLOAT: float, BOOL: bool}.get(head(t) if isinstance(t, tuple) else t), name):
                 return self.python(e, *([NONE] if (head(t), name) == ("list", "sort") else []))
             for a in e.args:
                 self.expr(a)
@@ -3287,7 +3297,7 @@ class Checker:
             return None
         for k in e.keywords:
             self.fits(self.expr(k.value), BOOL, k.value)
-        part = lambda k: t[k] if type(t) is tuple and len(t) > k and t[k] != "?" else None
+        part = lambda k: t[k] if isinstance(t, tuple) and len(t) > k and t[k] != "?" else None
         wants = {"s": STR, "y": BYTES, "i": INT, "b": BOOL, "T": part(1), "K": part(1), "V": part(2), "=": t}
         got = []
         for c, a in zip(need + more, e.args):

@@ -13,7 +13,7 @@ from .ir import ANY, INT, OBJ, Block, Const, Instr
 from .lower import plain_name
 
 ON = os.environ.get("FASTPY_FRAMES") != "off"
-HARMLESS = {"tuple", "concat", "pack", "lend", "mend", "lift", "yield", "yield_raw"}
+HARMLESS = {"tuple", "named", "concat", "pack", "lend", "mend", "lift", "yield", "yield_raw"}
 ENDS = {"rest_resume", "rest_call"}                  # Python does the rest of the function: in a frame of its own
 stats = [0, 0]                                       # functions with a frame, places noted
 

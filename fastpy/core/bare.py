@@ -184,7 +184,7 @@ class Split:
                             i.args[k] = cast(f, out, o, a.ty)
                     i.err = fail
                     out += [i, *after]
-                elif op == "vrt" and i.mode in ("pack", "whole", "tuple") and any(ours(a) for a in i.args):
+                elif op == "vrt" and i.mode in ("pack", "whole", "tuple", "named") and any(ours(a) for a in i.args):
                     made = []
                     for k, a in enumerate(i.args):
                         if ours(a):

@@ -12,7 +12,7 @@ from .check import apart, least, native_storage, MATH2, METHODS, MODULE, Default
 from . import rand, resume, stale
 from .keys import keyed
 from .ir import (ARRAY, LIMITS, ANY, BOOL, BYTES, CHAR, FLOAT, INT, NONE, OBJ, RT, STR, CSTR, ENT, VRT, Block, Const, Func, Instr, Loop, MATH, Temp, ELEM, ELEMS, EXC, SCALAR,
-                 dict_kinds, head, is_buf, is_list, is_opt, is_ref, is_set, is_sub, is_tuple, kind, plain_list, results, show, stored)
+                 dict_kinds, head, is_buf, is_list, is_named, is_opt, is_ref, is_set, is_sub, is_tuple, kind, plain_list, results, show, stored)
 
 PRED = {ast.Lt: "lt", ast.LtE: "le", ast.Eq: "eq", ast.NotEq: "ne", ast.Gt: "gt", ast.GtE: "ge"}
 RICH = {"lt": 0, "le": 1, "eq": 2, "ne": 3, "gt": 4, "ge": 5}
@@ -31,10 +31,28 @@ NAMES = {STR: "str", BYTES: "bytes", "list": "list", "dict": "dict", "set": "set
 
 
 class Tup:
-    __slots__ = ("items", "ty")
+    """A tuple as separate values.  kept: the object that they came from, if the variable has kept it, or null"""
+    __slots__ = ("items", "ty", "kept")
 
-    def __init__(self, items, ty=None):
-        self.items, self.ty = items, ty or ("tuple", *(v.ty for v in items))
+    def __init__(self, items, ty=None, kept=None):
+        self.items, self.ty, self.kept = items, ty or ("tuple", *(v.ty for v in items)), kept
+
+
+def used_whole(d):
+    """The variables whose value is used as a whole somewhere in the function d, not only x[i], x.y and a, b = x; and those of them that are never taken apart
+    and get what a list or dict holds, where the object exists already"""
+    out, parts, other = set(), set(), set()
+    for n in ast.walk(d):
+        if isinstance(n, (ast.Attribute, ast.Subscript, ast.Starred)) or isinstance(n, ast.Assign) and all(isinstance(t, (ast.Tuple, ast.List)) for t in n.targets):
+            if not (isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Slice)):
+                parts.add(id(n.value))
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
+            out |= {n.func.value.id} if isinstance(n.func.value, ast.Name) else set()
+            other.add(id(n.func))                    # (x.m() is no field)
+    out |= {n.id for n in ast.walk(d) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and id(n) not in parts}
+    good = {id(n.target) for n in ast.walk(d) if isinstance(n, ast.For)} | {id(n.targets[0]) for n in ast.walk(d) if isinstance(n, ast.Assign) and isinstance(n.value, ast.Subscript)}
+    apart = {x.id for n in ast.walk(d) if id(n) not in other and not isinstance(n, ast.Call) for x in ast.iter_child_nodes(n) if id(x) in parts and isinstance(x, ast.Name)}
+    return out, out - apart - {n.id for n in ast.walk(d) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load) and id(n) not in good}
 
 
 class Boxed:
@@ -86,9 +104,16 @@ class Lower:
         self.sig = sig
         self.renewed = {n.target.id for n in ast.walk(sig.node) if isinstance(n, ast.NamedExpr)} if isinstance(getattr(sig, "node", None), ast.AST) else set()       # (see e_Name)
         written = {n.id for n in ast.walk(sig.node) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
-        params = dict(sig.params)
+        params, (whole, never) = dict(sig.params), used_whole(sig.node)
         for x, t in sig.locals.items():
+            if is_tuple(t) and len(t) > 1 and not sig.gen and x in never and x not in params:
+                self.declare(f"{x}.=", OBJ)          # one object, as it is
+                self.vty[x] = t
+                self.objects.add(x)
+                continue
             self.declare(x, t, x not in params or x in written or sig.gen)
+            if is_tuple(t) and len(t) > 1 and not sig.gen and x in whole and (x not in params or x in written):
+                self.kept[x] = self.declare(f"{x}.=", OBJ)
         for x, _ in sig.params:
             self.f.params += [(y, self.f.locals[y]) for y in self.parts(x)]
         self.params = {y for y, _ in self.f.params}
@@ -120,6 +145,8 @@ class Lower:
         self.renewed = set()
         self.mine = set()                            # temps loaded from a variable of the function, which holds the reference
         self.eternal = set()                         # temps that are None: never counted
+        self.kept = {}                               # {variable with a tuple: the local that has the object it was given, or null}
+        self.objects = set()                         # variables with a tuple that is kept as the object only
         self.owning = []                             # locals that hold a reference of their own
         self.tmps, self.cold, self.edges, self.loops = [], [], {}, []
         self.sure = set()                            # attributes that are constants
@@ -381,6 +408,8 @@ class Lower:
 
     def parts(self, x):
         """The locals of a variable"""
+        if x in self.objects:
+            return [f"{x}.="]
         t = self.vty.get(x) or self.f.locals[x]
         return [y for k in range(len(t) - 1) for y in self.parts(f"{x}.{k}")] if is_tuple(t) else [x] if t != NONE else []
 
@@ -612,6 +641,7 @@ class Lower:
         elif isinstance(v, Tup):
             for x in v.items:
                 self.pin(x)
+            v.kept = None                            # (the variable may have let go of it when it is needed)
         elif is_ref(v.ty) and not self.owned(v):
             self.emit("retain", [v])
             x = self.local(v.ty, "o", True)
@@ -649,7 +679,11 @@ class Lower:
 
     def assign(self, x, v):
         """Stores v, whose references the variable takes over."""
+        if x in self.objects:
+            return self.assign(f"{x}.=", v)
         if is_tuple(self.vty.get(x)):
+            if x in self.kept:
+                self.assign(self.kept[x], self.take(self.cast(v.v, OBJ)) if isinstance(v, Boxed) else Const(None, OBJ))
             v = self.split(v)
             old = [self.load(y) for y in self.parts(x) if is_ref(self.f.locals[y])]
             self.put_parts(x, v)
@@ -675,6 +709,10 @@ class Lower:
     def get(self, x):
         """The value of a variable"""
         t = self.vty.get(x)
+        if x in self.objects:
+            v = self.load(f"{x}.=")
+            self.mine.add(v.n)
+            return Boxed(v, t)
         if is_tuple(t):
             return Tup([self.get(f"{x}.{k}") for k in range(len(t) - 1)], t)
         if t == NONE:
@@ -686,6 +724,14 @@ class Lower:
     def assign_new(self, x, v):
         """Stores v as the variable's type, with references of its own"""
         v = self.conv(v, self.vty[x])
+        if x in self.objects:
+            return self.assign(x, self.take(self.cast(self.box(v), OBJ)))
+        if x in self.kept and isinstance(v, Boxed):
+            p = self.take(self.split(v))
+            o = self.take(self.cast(v.v, OBJ))
+            self.assign(x, p)
+            self.store(self.kept[x], o)
+            return
         self.assign(x, self.take(self.split(v) if is_tuple(v.ty) else v))
 
     @contextmanager
@@ -770,7 +816,7 @@ class Lower:
 
     def simple(self, t):
         """Can a t be compared or shown without running anything of the user's?"""
-        return t is None or t in (*SCALAR, STR, BYTES, NONE) or type(t) is tuple and t[0] in ("tuple", "list", "set", "frozenset", "dict", "opt") and all(map(self.simple, t[1:]))
+        return t is None or t in (*SCALAR, STR, BYTES, NONE) or isinstance(t, tuple) and t[0] in ("tuple", "list", "set", "frozenset", "dict", "opt") and all(map(self.simple, t[1:]))
 
     # ---- types
     def ty(self, e):
@@ -788,20 +834,34 @@ class Lower:
         if not isinstance(v, Boxed):
             return v
         n = len(v.ty) - 1
-        o = self.tested([v.v, self.konst(("type", "tuple"))], OBJ, ("tuple", n))
+        o = self.tested([v.v, self.tuple_type(v.ty)], OBJ, self.tuple_shape(v.ty))
         self.root[o.n] = v.v
         items = []
         for k, t in enumerate(v.ty[1:]):
-            items.append(NIL if t == NONE else self.unbox(self.emit("tget", [o, I(k)], OBJ), t))
+            items.append(NIL if t == NONE else self.item_as(self.emit("tget", [o, I(k)], OBJ), t))
         return Tup(items, v.ty)
+
+    def item_as(self, o, t):
+        """The object o out of a tuple as a t.  In an exact program an int is not taken for a float: Python would show 2 and not 2.0."""
+        if t == FLOAT and self.m.exact and not self.is_sure and not self.later:
+            self.loose = True
+            self.must(self.emit("typeis", [o, self.konst(("type", FLOAT))], BOOL, FLOAT))
+        return self.unbox(o, t)
+
+    def tuple_type(self, t):
+        """The class that the object for a tuple type has"""
+        return self.konst(("global", t.name)) if is_named(t) else self.konst(("type", "tuple"))
+
+    def tuple_shape(self, t):
+        return ("tuple", len(t) - 1, t.name) if is_named(t) else ("tuple", len(t) - 1)
 
     def expected(self, t):
         """The object that a type test for t compares with, and more of them for `T | None`"""
         if is_opt(t):
             return [*self.expected(t[1]), self.none()]
         if is_tuple(t):                              # (what is in it: tested when it is taken apart, see split)
-            return [self.konst(("type", "tuple"))]
-        return [self.konst(("class", t[1]) if head(t) == "obj" else ("global", t[1]) if is_sub(t) else ("type", t if type(t) is not tuple or t[0] == "array" else (t[0], "?") if is_set(t) else
+            return [self.tuple_type(t)]
+        return [self.konst(("class", t[1]) if head(t) == "obj" else ("global", t[1]) if is_sub(t) else ("type", t if not isinstance(t, tuple) or t[0] == "array" else (t[0], "?") if is_set(t) else
                             (t[0], "O" if plain_list(t) else kind(t[1])) if t[0] == "list" else (t[0], dict_kinds(t))))]
 
     def checked(self, v, t):
@@ -816,7 +876,7 @@ class Lower:
 
     def tried(self, v):
         """v without a Raw in it"""
-        return self.unbox(v.v, v.ty) if isinstance(v, Raw) else Tup([self.tried(x) for x in v.items], v.ty) if isinstance(v, Tup) else v
+        return self.item_as(v.v, v.ty) if isinstance(v, Raw) else Tup([self.tried(x) for x in v.items], v.ty) if isinstance(v, Tup) else v
 
     def tested(self, args, t, shape):
         r = self.emit("chkty", args, t, shape, self.err())
@@ -826,7 +886,7 @@ class Lower:
 
     def shape(self, t):
         """What a type test looks at"""
-        return ("obj", self.m.classes[t[1]].depth(), t[1]) if head(t) == "obj" else ("opt", self.shape(t[1])) if is_opt(t) else t if type(t) is not tuple else (t[0], show(t))         # (an array is compared with an example)
+        return ("obj", self.m.classes[t[1]].depth(), t[1]) if head(t) == "obj" else ("opt", self.shape(t[1])) if is_opt(t) else t if not isinstance(t, tuple) else (t[0], show(t))         # (an array is compared with an example)
 
     def unbox(self, o, t):
         """The object o (whoever holds it) as a value of type t"""
@@ -849,8 +909,20 @@ class Lower:
         t = v.ty
         if isinstance(v, Boxed):
             return v.v
+        if isinstance(v, Tup) and v.kept is not None:
+            r, old, new, end = self.result(OBJ), self.block("kept"), self.block("make", True), self.block("whole")
+            self.cbr(self.emit("isnull", [v.kept], BOOL), new, old)
+            self.cur = old
+            self.put(r, v.kept)
+            self.br(end)
+            self.cur = new
+            with self.scope():
+                self.put(r, self.box(Tup(v.items, v.ty)))
+            self.br(end)
+            self.cur = end
+            return self.finish_result(r)
         if isinstance(v, Tup):
-            return self.vrt("tuple", None, v.items)
+            return self.vrt("named", self.tuple_type(v.ty), v.items) if is_named(v.ty) else self.vrt("tuple", None, v.items)
         if t == NONE:
             return self.none()
         if t == CHAR:
@@ -921,7 +993,7 @@ class Lower:
         self.loose = True
         o = self.cast(v, OBJ)                        # anything else is no error, but Python's
         if is_tuple(t):
-            self.must(self.emit("typeis", [o, self.konst(("type", "tuple"))], BOOL, ("tuple", len(t) - 1)))
+            self.must(self.emit("typeis", [o, self.tuple_type(t)], BOOL, self.tuple_shape(t)))
             return Tup([NIL if u == NONE else self.from_any(self.cast(self.emit("tget", [o, I(k)], OBJ), ANY), u) for k, u in enumerate(t[1:])], t)
         self.must(self.emit("typeis", [o, *(self.expected(t) if t not in SCALAR else [self.konst(("type", t))])], BOOL, self.shape(t)))
         return self.surely(o, t) if t in SCALAR else self.cast(v, t)
@@ -1382,7 +1454,7 @@ class Lower:
     def generator_of(self, t):
         """The __iter__ of the class of a t, if it is a generator that compiled code can make"""
         t = None if t is None else self.plain(t)
-        s = self.m.classes[t[1]].find("__iter__") if type(t) is tuple and t[0] == "obj" else None
+        s = self.m.classes[t[1]].find("__iter__") if isinstance(t, tuple) and t[0] == "obj" else None
         if s is None or not s.gen or s.static or len(s.params) != 1 or s.name not in self.m.funcs:
             return None
         if self.m.values is not None:
@@ -1718,6 +1790,8 @@ class Lower:
         for t in [x for t in s.targets for x in (t.elts if isinstance(t, (ast.Tuple, ast.List)) else [t])]:
             if isinstance(t, ast.Name):
                 self.chkset(t.id)
+                if t.id in self.kept:
+                    self.drop(self.kept[t.id])
                 for y in reversed(self.parts(t.id)):
                     if is_ref(self.f.locals[y]):
                         self.drop(y)
@@ -2718,6 +2792,8 @@ class Lower:
         if x in self.vty:
             self.chkset(x)
             v = self.narrowed(self.get(x), e)
+            if x in self.kept and isinstance(v, Tup):
+                v.kept = self.load(self.kept[x])
             return self.pin(v) if e.id in self.renewed else v         # x + (x := y)
         if e.id in self.m.held:
             return self.looked_up(self.m.held[e.id], lambda: self.held(e.id), lambda: self.variable(e.id))
@@ -2755,6 +2831,8 @@ class Lower:
             v = self.attribute(e)
             return v if self.ty_or_none(e) in (None, ANY) else self.from_any(v, self.ty(e))
         o = self.receiver(e)
+        if is_named(o.ty):
+            return self.part(o, o.ty.fields.index(e.attr))
         c = self.m.classes[o.ty[1]]
         return self.get_field(o, e) if e.attr in c.fields else self.class_const(c.const(e.attr), e.attr, lambda: self.box(o))
 
@@ -3374,15 +3452,19 @@ class Lower:
         with self.over(l, e.slice):
             return self.indexed(e, l, t)
 
+    def part(self, l, k):
+        """Item k of a tuple"""
+        if not isinstance(l, Boxed):
+            return l.items[k]
+        o = self.tested([l.v, self.tuple_type(l.ty)], OBJ, self.tuple_shape(l.ty))       # only this item is looked at
+        self.root[o.n] = l.v
+        return self.item_as(self.emit("tget", [o, I(k)], OBJ), l.ty[k + 1])
+
     def indexed(self, e, l, t):
         if is_tuple(t):
             k = self.const(e.slice)
             if k is not None:
-                if isinstance(l, Boxed):             # only this item is looked at
-                    o = self.tested([l.v, self.konst(("type", "tuple"))], OBJ, ("tuple", len(t) - 1))
-                    self.root[o.n] = l.v
-                    return self.unbox(self.emit("tget", [o, I(k % (len(t) - 1))], OBJ), t[1:][k])
-                return l.items[k]
+                return self.part(l, k % (len(t) - 1))
             i = self.emit("index", [self.conv(self.expr(e.slice), INT), I(len(t) - 1)], INT, "tuple", self.err())
             if not isinstance(l, Boxed) and t[1] in SCALAR:
                 v = l.items[0]
@@ -3402,7 +3484,7 @@ class Lower:
 
     def checked_tuple(self, v):
         if isinstance(v, Boxed):
-            o = self.tested([v.v, self.konst(("type", "tuple"))], OBJ, ("tuple", len(v.ty) - 1))
+            o = self.tested([v.v, self.tuple_type(v.ty)], OBJ, self.tuple_shape(v.ty))
             self.root[o.n] = v.v
             return Boxed(o, v.ty)
         return v
@@ -4162,6 +4244,9 @@ class Lower:
         self.call(init, [o, *vals])
         return o
 
+    def c_named(self, e, t, given):
+        return Tup([self.conv(v, u) for v, u in zip(self.arguments(given, [(None, u) for u in t[1:]]), t[1:])], t)
+
     def c_op(self, e, s):                            # len(x)
         v = self.present(self.expr(e.args[0]))
         n = self.invoke(s, [v], v.ty[1], "__len__")
@@ -4200,7 +4285,7 @@ class Lower:
                 if self.effects(*e.args[k + 1:]):
                     self.pin(a[-1])
         else:
-            wants = dict(zip("TKV", [t[1] if len(t) > 1 else None, t[1] if len(t) > 1 else None, t[2] if len(t) > 2 else None])) if type(t) is tuple else {}
+            wants = dict(zip("TKV", [t[1] if len(t) > 1 else None, t[1] if len(t) > 1 else None, t[2] if len(t) > 2 else None])) if isinstance(t, tuple) else {}
             a = self.exprs(e.args, [wants.get(x) for x in spec.replace("|", "")][:len(e.args)] if spec not in ("self", "") else [t] * len(e.args) if spec == "self" else None)
         for k in e.keywords:                         # only sort(reverse=...)
             a.append(self.conv(self.expr(k.value), BOOL))

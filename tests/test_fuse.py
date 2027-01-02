@@ -79,6 +79,7 @@ case("text", "def f(xs: list[int]) -> str:\n    return names([str(x) for x in xs
 case("objects", "def f(n: int) -> int:\n    return objs([V(i, 0.5) for i in range(n)])", "f(6)", 1)
 case("objects that exist", f"def f(vs: list[V]) -> int:\n    return objs([v for v in vs])", f"f({VS}), f([])", 1)
 case("tuples", "def f(vs: list[V]) -> object:\n    r = pick([(v, v.half(), v.x) for v in vs], 0.0)\n    if r is None:\n        return None\n    return r[2], r[1], r[0]", f"f({VS}), f([])", 1)
+case("a tuple that is kept", "def f(vs: list[V]) -> object:\n    r = best([(v, v.half(), i) for i, v in enumerate(vs)])\n    return None if r is None else (r[2], r[1], r[0])\n@native\ndef best(ys: list[tuple[object, float | None, int]]) -> tuple[object, float | None, int] | None:\n    r: tuple[object, float | None, int] | None = None\n    for y in ys:\n        t = y[1]\n        if t is not None and (r is None or t < r[1]):\n            r = y\n    return r", f"[f({VS}) for _ in range(300)][-1], f([])", 1)
 case("enumerate", "def f(xs: list[int]) -> int:\n    s = 0\n    for k, y in enumerate([x * 2 for x in xs]):\n        s += k * y\n    return s", "f([5, 6, 7])", 1)
 case("a list of a list", "def f(xs: list[int]) -> int:\n    s = 0\n    for y in [q + 1 for q in [w * 2 for w in xs]]:\n        s += y\n    return s", "f([5, 6, 7])", 1)
 case("in a loop", "def f(n: int) -> int:\n    s = 0\n    for k in range(4):\n        for y in [i + k for i in range(n)]:\n            s = s * 3 + y\n    return s", "f(5), f(0)", 1)

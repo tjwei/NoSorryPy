@@ -156,6 +156,28 @@ How it was tested: random dataclasses (fields, defaults, options, ways to call) 
 - **Every theorem about a pass now proves that its premises can be met.** The idea came from a paper on a verified compiler.
 - `b"abc" * 0` gave the one empty `bytes` object, where CPython makes a new one. Only `is` shows that; a random test did.
 
+## 2027-01-02, later: NamedTuple
+
+A class with `NamedTuple` is now a tuple for the compiler, with a name: the fields are separate values, and an object is made only where Python may see it.
+
+20,000 items, in ms:
+
+| | CPython | before | now |
+|---|---|---|---|
+| make one and read a field | 2.06 | 1.9 | 0.004 |
+| sum of `p.x * p.y` over a list | 0.50 | 0.47 | 0.03 |
+| make a list of them | 2.3 | 1.7 to 2.0 | 0.3 to 0.7 |
+| as keys of a dict | 0.75 | 0.3 to 0.65 | 0.27 |
+| call a method of each | 1.3 | 1.3 | 1.4 |
+
+- **The type is a tuple that equals only itself**, so that everything written for tuples works, and `P(1, 2)` is never taken for `(1, 2)`.
+- **A variable keeps the object it was given**, beside its parts, if it is used as a whole somewhere. Before, `d[p] = d.get(p, 0) + 1` made `p` anew each time. Ordinary tuples gain as well: 1.03 -> 0.27 ms for keys, 0.27 -> 0.06 ms for `if p[0] % 2: out.append(p)`.
+- **A crash, found by an old test.** Where two loops become one, a variable that only carries a value from one block to another was released as if it had a reference of its own. The mistake was older; no code had led there. First it seemed that the old version crashed too: the test puts the project's own folder first in the path, so "the old version" was the new one.
+- **Still different from Python in exact mode:** an `int` given where a `float` is annotated becomes a `float` in 10 of 14 ways of writing it. Items of tuples stay as they are now; the rest is written in the documentation and to be done.
+- The random test checked nothing at first, twice: once the mode had a wrong name, once it counted the compiled functions after it had changed the class.
+
+**`float_order` was counted before it was built**, and it can wait. Of 7,599 files of real programs about two have a loop that only adds up floats, against 881 sums of integers or unknown things: programs that calculate much use NumPy. Among our own small programs it is common. And `sum()` of floats is not a plain sum in Python since 3.12, it corrects the rounding errors.
+
 ## Lessons
 
 Most of these cost a day or a wrong claim:

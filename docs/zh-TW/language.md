@@ -18,6 +18,7 @@
 | `list[T]` | 參考，每一項都確定是 `T` |
 | `dict[K, V]`、`set[T]`、`frozenset[T]` | 和 Python 相同，順序也相同 |
 | `tuple[int, float]` | 裡面是數字時，直接放在暫存器 |
+| 繼承 `NamedTuple` 的類別 | 同上 |
 | `X \| None` | |
 | `Callable[[int], int]` | 把函數當成值 |
 | 加了 `@native` 的類別 | 固定的欄位，數字直接存放 |
@@ -82,6 +83,8 @@ print(power(3, 30), power(3, 50))
 數字放不下時，Python 從那個敘述接手，變數保持當時的值，做過的事不會重做。只要都放得下，代價很小：21 個官方程式在精確模式花 C 的 2.5 倍時間，預設模式是 2.3 倍。
 
 在精確模式裡，參數的型別和標註不符也不是錯誤，會改由 Python 執行那個函數。
+
+標註 `float` 的地方給了 `int`，會變成 `float`，精確模式也一樣：Python 會印出 `2`，編譯後的程式印出 `2.0`。只有 tuple 的項目例外，會保持原樣。
 
 限制：`@native` 類別的欄位和原生 list 的內容，在精確模式裡也只有 64 位元。`async def` 和用到 `buffer` 的函數不編譯。
 
@@ -173,7 +176,47 @@ print(below(1000), Point(2))
 - 自己有 `__eq__` 的物件（dataclass 都有）可以當編譯後 dict 的鍵與 set 的元素，條件是 `__eq__` 與 `__hash__` 只讀欄位，而且程式在 `__init__` 之後不再改這些欄位。其他情形由 Python 執行。
 - 整數的 `k ** n` 在 `n` 不為負時是編譯後的整數。exact 程式遇到負的 `n` 時由 Python 接手；預設模式只在看得出 `n` 不為負時才這樣編譯（`2 ** len(xs)`、`2 ** (n & 63)`、`range` 的 `i`）。
 
-`NamedTuple`、`defaultdict`、`Counter`、`deque` 還不是原生型別。可以用，速度與 Python 相同。
+### NamedTuple
+
+繼承 `NamedTuple` 的類別不需要加裝飾器。在編譯後的程式裡，欄位是分開的值，和 tuple 一樣；只有 Python 可能看到它，或要放進 list、dict 時，才會建立物件：
+
+```python
+from typing import NamedTuple
+
+from fastpy import native
+
+
+class Point(NamedTuple):
+    x: int
+    y: float = 0.5
+
+
+@native
+def total(n: int) -> float:
+    s = 0.0
+    for i in range(n):
+        p = Point(i)
+        s += p.x * p.y
+    return s
+
+
+@native
+def points(n: int) -> list[Point]:
+    return [Point(i, y=i * 0.5) for i in range(n)]
+
+
+print(total(1000), points(2))
+```
+
+```text
+249750.0 [Point(x=0, y=0.0), Point(x=1, y=0.5)]
+```
+
+- 類別的方法由 Python 執行，包括 `_replace` 與 `_asdict`。
+- 留給 Python：自己定義了 `__eq__`、`__hash__`、`__getitem__` 等的類別、`collections.namedtuple(...)`，以及其他模組的類別。
+- `Point` 與 `tuple[int, float]` 是不同的型別，因為 Python 印出來不同。兩者可以互相比較。
+
+`defaultdict`、`Counter`、`deque` 還不是原生型別，可以使用，速度與 Python 相同。
 
 ## 語法
 

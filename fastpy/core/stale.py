@@ -86,7 +86,7 @@ def quiet(t, classes, calm):
     from .exact import plain_type
     if plain_type(t):
         return True
-    if type(t) is not tuple or t[0] not in ("obj", "list", "dict", "set", "frozenset", "opt", "tuple", "rec"):
+    if not isinstance(t, tuple) or t[0] not in ("obj", "list", "dict", "set", "frozenset", "opt", "tuple", "rec"):
         return False
     if t[0] != "obj":
         return all(quiet(x, classes, calm) for x in t[1:])

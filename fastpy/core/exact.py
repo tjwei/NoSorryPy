@@ -88,8 +88,10 @@ HASHES = {"nd_find", "nd_add", "dict_del", "dict_update", "dict_copy", "pd_get",
 
 
 def plain_type(t):
+    if getattr(t, "shows", False):                 # its __repr__ is a function of the program
+        return False
     """Can values of this type hold no object of an unknown class?"""
-    return t in (INT, FLOAT, BOOL, CHAR, STR, BYTES, NONE, CSTR) or head(t) == "array" or type(t) is tuple and t[0] in ("list", "dict", "set", "frozenset", "opt", "tuple") and all(map(plain_type, t[1:]))
+    return t in (INT, FLOAT, BOOL, CHAR, STR, BYTES, NONE, CSTR) or head(t) == "array" or isinstance(t, tuple) and t[0] in ("list", "dict", "set", "frozenset", "opt", "tuple") and all(map(plain_type, t[1:]))
 
 
 class Effects:
@@ -133,7 +135,7 @@ class Effects:
         if o == "rt":
             return set() if i.mode in FRESH else self.of(i.args[0]) if i.mode in ("nd_find", "nd_add", "nd_add_i") else self.held | {OUT}
         if o == "vrt":
-            return set() if i.mode in ("tuple", "concat") else {OUT}
+            return set() if i.mode in ("tuple", "named", "concat") else {OUT}
         if o == "konst" and self.names[i.mode][0] in ("const", "type", "math", "builtin"):
             return set()
         if o in ("call", "part"):
@@ -162,13 +164,13 @@ class Effects:
                 if not isinstance(a, Const) and is_ref(a.ty):
                     if i.mode in CHANGES and a is not i.args[0] or i.mode in ("cell_new", "cell_set"):
                         self.held |= self.of(a)
-                    if (i.mode in COPIES or in_place(i) and a is i.args[2]) and not (type(a.ty) is tuple and all(x in (INT, FLOAT, BOOL, CHAR, STR) for x in a.ty[1:])):
+                    if (i.mode in COPIES or in_place(i) and a is i.args[2]) and not (isinstance(a.ty, tuple) and all(x in (INT, FLOAT, BOOL, CHAR, STR) for x in a.ty[1:])):
                         self.held |= self.inside(a)
         elif o in ("vrt", "gencall"):
             for a in i.args:
                 if not isinstance(a, Const) and is_ref(a.ty):
                     self.held |= self.of(a)
-            if o == "vrt" and i.mode not in ("tuple", "concat"):
+            if o == "vrt" and i.mode not in ("tuple", "named", "concat"):
                 self.held.add(OUT)
         elif o == "call":
             self.held |= self.mapped(self.sums[i.mode].held, i)
@@ -180,7 +182,7 @@ class Effects:
         i = self.defs[v.n]
         if i.op == "rt" and i.mode in ("box_int", "box_float", "box_bool", "box_none", "str_obj", "repr"):
             return True
-        if i.op == "vrt" and i.mode == "tuple" or i.op == "copy" or i.op == "konst" and self.names[i.mode][0] in ("const", "type", "math", "builtin"):
+        if i.op == "vrt" and i.mode in ("tuple", "named") or i.op == "copy" or i.op == "konst" and self.names[i.mode][0] in ("const", "type", "math", "builtin"):
             return all(map(self.tame, i.args))
         return i.op == "load" and self.f.locals[i.mode] == OBJ and all(self.tame(j.args[0]) for b in self.f.blocks for j in b.ins if j.op == "store" and j.mode == i.mode)
 
@@ -240,7 +242,7 @@ class Effects:
                 r.add((OUT, None))
             return r
         if o == "vrt":
-            if m in ("tuple", "concat"):
+            if m in ("tuple", "named", "concat"):
                 return set()
             first = self.defs[i.args[0].n] if i.args and isinstance(i.args[0], Temp) else None
             what = self.names[first.mode] if first and first.op == "konst" else (None,)
@@ -393,7 +395,7 @@ def before(f, eff):
         s = set(start[id(b)])
         for i, e in zip(b.ins, mine[id(b)]):
             if eff.here and i.op == "mark":
-                s = set() if type(i.mode) is not tuple else s | {(i.within, i.mode)}           # (the parts of an expression that is done are gone, see Lower.done_with)
+                s = set() if not isinstance(i.mode, tuple) else s | {(i.within, i.mode)}           # (the parts of an expression that is done are gone, see Lower.done_with)
             out[id(i)] = frozenset(s)
             s |= e
             if b.catches and i.err and i.err.caught:
@@ -476,9 +478,9 @@ class Function:
         L, done = self.f.lower, {}
         looks = self.eff.looks | self.eff.reads
         outer = lambda calls: next((c for c in calls if id(c) not in L.open and not any(c is x for x in i.within) or i.hold and c is i.hold[0]), None)      # the outermost one that is done
-        gone = [(calls, k) for calls, k in self.since.get(id(i), ()) if type(k) is tuple]
+        gone = [(calls, k) for calls, k in self.since.get(id(i), ()) if isinstance(k, tuple)]
         for calls, k in self.since.get(id(i), ()):
-            if type(k) is not tuple and (k is None or None in looks or k in looks):
+            if not isinstance(k, tuple) and (k is None or None in looks or k in looks):
                 c = outer(calls)
                 if c is None or id(c) not in L.kept and not (i.hold and c is i.hold[0]):
                     return None
@@ -651,7 +653,7 @@ def trusted(f, names):
             if i.op == "store":
                 stores.setdefault(i.mode, []).append(i.args[0])
 
-    typed = lambda t: type(t) is tuple and t[0] == "opt"
+    typed = lambda t: isinstance(t, tuple) and t[0] == "opt"
 
     def sure(v, seen):
         if isinstance(v, Const):
@@ -684,7 +686,7 @@ def has_value(f):
                 s = s & ~bit[i.mode] if isinstance(i.args[0], Const) and i.args[0].v is None else s | bit[i.mode]
             elif i.op == "store" and i.mode in gone and isinstance(i.args[0], Const) and not i.args[0].v:
                 s &= ~bit[gone[i.mode]]              # `del x`
-            elif i.op == "mark" and type(i.mode) is not tuple:
+            elif i.op == "mark" and not isinstance(i.mode, tuple):
                 out[id(i.mode)] = [x for x, y in first.items() if y is None or s & bit[y]], {x: refs[x][0] if refs[x] else "$set_" + y for x, y in first.items() if y and not s & bit[y] and (refs[x] or "$set_" + y in f.locals)}
         return s
     lost = {id(b): sum({bit[gone[i.mode]] for i in b.ins if i.op == "store" and i.mode in gone and isinstance(i.args[0], Const) and not i.args[0].v}) for b in f.blocks}

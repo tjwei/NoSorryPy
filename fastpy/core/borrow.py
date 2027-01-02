@@ -34,7 +34,7 @@ CALM = (SILENT | {"aset", "bset", "place", "fresh", "vacant", "number", "peek", 
 SAME = {"copy", "chkty"}                             # gives its first argument
 INSIDE = {"lget", "eget", "ekey"}
 LOOKING = {"slice", "to_list", "list_find", "list_count", "contains"}       # these run no code for a list of numbers
-VIEWS = {"tuple", "concat", "method", "call", "call_kw", "method_kw", "call_star", "print", "print_kw"}       # vrt that leave the references of their arguments alone
+VIEWS = {"tuple", "named", "concat", "method", "call", "call_kw", "method_kw", "call_star", "print", "print_kw"}       # vrt that leave the references of their arguments alone
 TAKES = {"lset": 2, "fset": 1, "eset": 1}            # the argument whose reference is taken over
 
 
@@ -89,7 +89,7 @@ def changed(i, sums, made):
         if i.mode in CHANGES:
             return FREE if numbers(i.args[0].ty) and i.mode not in ("extend", "set_slice") else {ITEMS} if i.mode in ("pop", "list_insert") else None
         return FREE if i.mode in QUIET else None
-    return FREE if o == "vrt" and i.mode == "tuple" else None
+    return FREE if o == "vrt" and i.mode in ("tuple", "named") else None
 
 
 def changes(funcs, quiet, classes):
@@ -253,7 +253,7 @@ class Borrow:
                         w = old.get(x)
                         if w == v:
                             continue
-                        if type(x) is tuple:
+                        if isinstance(x, tuple):
                             if v and not w:
                                 old[x] = more = True
                             continue
@@ -279,7 +279,7 @@ class Borrow:
             for r in back:
                 out = {}
                 for x, v in s.items():
-                    if type(x) is tuple:
+                    if isinstance(x, tuple):
                         continue
                     if x not in self.maybe:          # it never counted: somebody else has the reference, and has it now as well
                         if v[0] is not None and (any(s.get(y, (FREE,))[0] is None or y in sets for y in v[1]) if v[1] else any(k[0] != "v" or k[1] in sets for k in v[0])):
@@ -355,13 +355,13 @@ class Borrow:
                 by, soon = tmp.get(i.args[0].n, (None, FREE))        # (who does not count and leads to it, too, comes through the only one who holds it)
                 for d in () if soon else (var, tmp):                 # (soon: these will have to count, see `uses`; then all is looked at again)
                     for k, v in d.items():
-                        if type(k) is not tuple and v[0] and (v[1] or k in self.maybe) and (by is None or not by.isdisjoint(v[0])):
+                        if not isinstance(k, tuple) and v[0] and (v[1] or k in self.maybe) and (by is None or not by.isdisjoint(v[0])):
                             d[k] = None, v[1]
             c = FREE if mine or o == "sole" or o == "release" and base.get(getattr(i.args[0], "n", None), getattr(i.args[0], "n", None)) in self.forever else None if o == "release" and i.args and not self.quiet(i.args[0].ty) else changed(i, self.sums, made)
             if c is None or c:
                 for d in (var, tmp):
                     for k, v in d.items():
-                        if type(k) is not tuple and v[0] and (any(s == ITEMS or s[0] == "f" for s in v[0]) if c is None else not c.isdisjoint(v[0])):
+                        if not isinstance(k, tuple) and v[0] and (any(s == ITEMS or s[0] == "f" for s in v[0]) if c is None else not c.isdisjoint(v[0])):
                             d[k] = None, v[1]
                 if check and o not in ("lset", "fset", "eset", "release"):       # (it looks at its arguments while it does that)
                     self.uses(i, args, tmp, None, base)
@@ -401,7 +401,7 @@ class Borrow:
     def gone(step, *states):
         for d in states:
             for k, v in d.items():
-                if type(k) is not tuple and v[0] and step in v[0]:
+                if not isinstance(k, tuple) and v[0] and step in v[0]:
                     d[k] = None, v[1]
 
     def result(self, i, var, tmp, base):
@@ -463,7 +463,7 @@ class Borrow:
         if x in self.maybe and v[0] and not isinstance(a, Const):        # what was read before, this object and what was found in it, has relied on the reference of x since
             for d in (tmp, var):
                 for k, w in d.items():
-                    if type(k) is not tuple and w[0] is not None and v[0] <= w[0] and (d is tmp or k not in self.owners):
+                    if not isinstance(k, tuple) and w[0] is not None and v[0] <= w[0] and (d is tmp or k not in self.owners):
                         d[k] = w[0], w[1] | {x}
         if x in self.maybe:
             var[x], var["held", x] = (v[0], v[1] | {x}), not stays

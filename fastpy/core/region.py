@@ -34,11 +34,11 @@ def deep(t, classes, seen=()):
     """Can an object of this type hold others, which have to be given back with it?"""
     if t in seen:
         return True
-    if type(t) is tuple and t[0] == "opt":
+    if isinstance(t, tuple) and t[0] == "opt":
         return deep(t[1], classes, seen)
-    if type(t) is tuple and t[0] == "obj" and t[1] in classes:
+    if isinstance(t, tuple) and t[0] == "obj" and t[1] in classes:
         return any(is_ref(u) for x in classes[t[1]].below() for c in x.mro() for _, u in c.fields.values())
-    return type(t) is tuple and any(is_ref(x) for x in t[1:])
+    return isinstance(t, tuple) and any(is_ref(x) for x in t[1:])
 
 
 class Parts:

@@ -30,7 +30,7 @@ This is not a second compiler and not one big switch such as `-ffast-math`. An o
 
 The compiler tries them in this order. So a better prover makes strict programs faster, and a relaxed premise that can be proved is not a relaxation any more. Each premise has a name of its own and can be combined with any others; strict is the default. What is promised by the language is never part of a general "relaxed" setting.
 
-Before a premise gets a switch, its cost is measured: leaving out all checks for overflow and indices gained only 8%, so those stay.
+Before a premise gets a switch, its cost is measured: leaving out all checks for overflow and indices gained only 8%, so those stay. And its use is counted: in 7,599 files of real programs about two loops only add up floats, so `float_order` is for programs that calculate in plain Python, and not the first one to build.
 
 ## Three ways to name them
 

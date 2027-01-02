@@ -254,7 +254,7 @@ class Look:
         s = self.family(st, tags)
         rare = (b.cold or b.rare) and i.err is not None and i.op != "ret"
         for t in set(tags).union(*(st.get(x, NOTHING) for x in s)):
-            if type(t) is tuple and t[0] == "p":
+            if isinstance(t, tuple) and t[0] == "p":
                 if rare and t[1] in self.can:
                     self.sum.lends.add(t[1])
                     self.lends.add(id(i))
@@ -268,7 +268,7 @@ class Look:
 
     def hot(self, tags):
         """Can a value with these tags be on the stack?"""
-        return any(type(t) is int or type(t) is tuple and t[0] == "p" and t[1] in self.can for t in tags)
+        return any(type(t) is int or isinstance(t, tuple) and t[0] == "p" and t[1] in self.can for t in tags)
 
     def shaky(self, st, live):
         """The variables that have to be set right when something has moved"""
@@ -305,7 +305,7 @@ class Look:
                         if t in self.inside(st, v):  # one that holds itself would never go away
                             self.out.add(t)
                         st[t] = st.get(t, NOTHING) | v
-                    elif type(t) is tuple and t[0] == "p":
+                    elif isinstance(t, tuple) and t[0] == "p":
                         self.sum.fills.add(t[1])
                 if not into or any(type(t) is not int for t in into):
                     self.escape(st, v, i, b)
@@ -322,7 +322,7 @@ class Look:
                         back |= self.inside(st, t)
             if self.hot(lent):
                 self.lent.add(id(i))
-                self.sum.lends |= {t[1] for t in lent if type(t) is tuple and t[0] == "p" and t[1] in self.can}
+                self.sum.lends |= {t[1] for t in lent if isinstance(t, tuple) and t[0] == "p" and t[1] in self.can}
                 for d in st, tmp:                    # they may be on the heap now
                     for x, ts in d.items():
                         if any(type(t) is int and t in lent for t in ts):
@@ -333,7 +333,7 @@ class Look:
         elif op == "same":                           # which object a number is, nobody may know; but it is not None
             for a, o in (i.args, i.args[::-1]):
                 if not (isinstance(o, Const) or o.n in self.nones):
-                    self.escape(st, [t for t in tags(a) if t in self.boxes or type(t) is tuple and t[0] == "p" and self.number(a.ty)], i, b)
+                    self.escape(st, [t for t in tags(a) if t in self.boxes or isinstance(t, tuple) and t[0] == "p" and self.number(a.ty)], i, b)
         elif op == "rt" and i.mode in UNBOX:
             self.escape(st, [t for t in tags(i.args[0]) if self.boxes.get(t) != UNBOX[i.mode]], i, b)
         elif op in LOOKS or op == "rt" and i.mode == "isa":
@@ -341,7 +341,7 @@ class Look:
         elif op == "ret":
             for a in i.args:
                 for t in tags(a):
-                    if type(t) is tuple and t[0] == "p":
+                    if isinstance(t, tuple) and t[0] == "p":
                         self.sum.gives.add(t[1])
                     elif type(t) is int:
                         self.sum.makes = True
@@ -355,15 +355,15 @@ class Look:
                     self.escape(st, tags(a), i, b)
         if id(i) in self.lifts:                      # from here on they are on the heap
             gone = self.lifts[id(i)]
-            new = lambda ts: frozenset(X if t in gone or type(t) is tuple and t[0] == "in" and t[1] in gone else t for t in ts)
+            new = lambda ts: frozenset(X if t in gone or isinstance(t, tuple) and t[0] == "in" and t[1] in gone else t for t in ts)
             for d in st, tmp:
                 for x, ts in d.items():
-                    if ts and not gone.isdisjoint({t[1] if type(t) is tuple else t for t in ts}):
+                    if ts and not gone.isdisjoint({t[1] if isinstance(t, tuple) else t for t in ts}):
                         d[x] = new(ts)
             r = r and new(r)
         if i.dst is not None and is_ref(i.dst.ty):
             if r is None:
-                r = frozenset([X] + [t for a in values(i) for t in tags(a) if type(t) is tuple and t[0] == "in"])
+                r = frozenset([X] + [t for a in values(i) for t in tags(a) if isinstance(t, tuple) and t[0] == "in"])
             tmp[i.dst.n] = r
 
     def number(self, t):
@@ -479,7 +479,7 @@ class Stack:
         """Can a t go away without anybody noticing?"""
         if self.plain_type(t):
             return True
-        if type(t) is not tuple or t[0] not in ("obj", "list", "dict", "set", "frozenset", "opt", "tuple"):
+        if not isinstance(t, tuple) or t[0] not in ("obj", "list", "dict", "set", "frozenset", "opt", "tuple"):
             return False
         if t[0] != "obj":
             return all(map(self.quiet, t[1:]))
@@ -502,7 +502,7 @@ class Stack:
         """May an object of this type be on the stack of some function?"""
         if head(t) == "opt":
             return self.can(t[1])
-        if head(t) == "obj" and type(t) is tuple:
+        if head(t) == "obj" and isinstance(t, tuple):
             return t[1] not in self.classes or any(x.name in self.made for x in self.classes[t[1]].below())
         return t == OBJ or head(t) == "any"
 
@@ -548,7 +548,7 @@ class Stack:
         """What is known when the objects that get out are on the heap; the other sites"""
         sites, makes = self.sites(f), False
         while True:
-            L = Look(f, self.sums, {k: s for k, (s, _) in sites.items()}, {s: n[0] for s, n in sites.values() if type(n) is tuple}, self.none, self.quiet, self.can if self.lend else None)
+            L = Look(f, self.sums, {k: s for k, (s, _) in sites.items()}, {s: n[0] for s, n in sites.values() if isinstance(n, tuple)}, self.none, self.quiet, self.can if self.lend else None)
             makes = L.sum.makes = makes or L.sum.makes
             L.out |= {s for l in L.lifts.values() if len(l) > 64 for s in l}
             if not L.out:
@@ -625,12 +625,12 @@ class Stack:
         if not sites and not L.lends and not L.lent:
             return None
         cls = {s: n for s, n in sites.values()}
-        fields = {n: () if type(n) is tuple else sorted(self.classes[n].fields.values()) for n in cls.values()}
+        fields = {n: () if isinstance(n, tuple) else sorted(self.classes[n].fields.values()) for n in cls.values()}
         words = {s: max(1, len(fields[n])) for s, n in cls.items()}
         used = {s: k for k, s in enumerate(sorted(cls))}
 
         def where(s, out, line):
-            t = f.temp(OBJ if type(cls[s]) is tuple else ("obj", cls[s]))
+            t = f.temp(OBJ if isinstance(cls[s], tuple) else ("obj", cls[s]))
             out.append(Instr("place", [], t, (used[s], words[s]), line=line))
             return t
 
@@ -680,7 +680,7 @@ class Stack:
                     p = where(L.sites[id(i)], out, i.line)
                     if CHECK:
                         out.append(Instr("vacant", [p], mode="check", line=i.line))
-                    if type(n) is tuple:
+                    if isinstance(n, tuple):
                         t = f.temp(OBJ)
                         out += [Instr("konst", [], t, self.table.setdefault(("type", "str", n[0]), len(self.table))), Instr("number", [p, t, i.args[-1]], None, n[0], line=i.line)]
                         if len(i.args) == 2:         # maybe_float

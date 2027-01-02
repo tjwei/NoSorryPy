@@ -870,7 +870,7 @@ def items(f, funcs):
 
     def tame(t):
         """Can an object of this type go away without running code?"""
-        return t in (STR, INT, FLOAT, BOOL) or type(t) is tuple and t[0] in ("list", "dict", "set", "tuple", "opt") and all(map(tame, t[1:]))
+        return t in (STR, INT, FLOAT, BOOL) or isinstance(t, tuple) and t[0] in ("list", "dict", "set", "tuple", "opt") and all(map(tame, t[1:]))
     for at, facts in f.given:
         inside = [b for b in f.blocks if id(at) in f.dom.get(id(b), ()) and b is not f.fault]
         tested = facts.get(None, ())

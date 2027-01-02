@@ -30,12 +30,12 @@ def holds(t, classes, seen=()):
         return t[1] not in seen and any(holds(u, classes, (*seen, t[1])) for b in c.mro() for u in b.fields.values())
     if ir.head(t) == "fn":
         return True
-    return type(t) is tuple and t[0] in ("list", "dict", "set", "frozenset", "opt", "tuple") and any(holds(u, classes, seen) for u in t[1:])
+    return isinstance(t, tuple) and t[0] in ("list", "dict", "set", "frozenset", "opt", "tuple") and any(holds(u, classes, seen) for u in t[1:])
 
 
 def unknown(t):
     """Is there something of unknown type in a t?"""
-    return t == ANY or type(t) is tuple and t[0] in ("list", "dict", "set", "frozenset", "opt", "tuple") and any(map(unknown, t[1:]))
+    return t == ANY or isinstance(t, tuple) and t[0] in ("list", "dict", "set", "frozenset", "opt", "tuple") and any(map(unknown, t[1:]))
 
 
 class Kinds:

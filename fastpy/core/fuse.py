@@ -311,7 +311,7 @@ class Fuse:
     def put_inside(self, f, b, call):
         """The body of the function in the place of its call; what is needed to undo that"""
         g = self.funcs.get(call.mode)
-        if g is None or g is f or g.quiet or g.entry or call.err is None or not g.takes or sum(len(x.ins) for x in g.blocks if not x.cold) > stack.SMALL or any(i.op in stack.CLOSED or i.op == "call" and i.mode in (g.name, f.name) for x in g.blocks for i in x.ins):
+        if g is None or g is f or g.quiet or g.entry or call.err is None or not g.takes or sum(len(x.ins) for x in g.blocks if not x.cold) > stack.SMALL + 32 or any(i.op in stack.CLOSED or i.op == "call" and i.mode in (g.name, f.name) for x in g.blocks for i in x.ins):
             raise No(f"it is given to {call.mode}")
         f.moved = set(getattr(f, "moved", ()))
         undo = list(f.blocks), dict(f.locals), set(f.moved), list(f.takes), (b, b.ins, b.term, b.catches), {}
@@ -407,7 +407,7 @@ class Fuse:
                 raise No("it may stop early, and making the items may fail")
             for b in Gh:
                 for i in b.ins:
-                    if i.op == "call" or i.op == "raiseif" or i.err and not (i.op == "rt" and i.mode in ALLOC or i.op == "vrt" and i.mode == "tuple" or self.exact and i.op in ARITH):
+                    if i.op == "call" or i.op == "raiseif" or i.err and not (i.op == "rt" and i.mode in ALLOC or i.op == "vrt" and i.mode in ("tuple", "named") or self.exact and i.op in ARITH):
                         raise No("it may stop early, and making the items may fail")
         heads = {id(l[0]): l[0] for b in G for l in loops.get(id(b), ()) if l[1] <= gs}
         used = loads(Gh)
@@ -439,7 +439,7 @@ class Fuse:
                 continue
             if x not in stores(Gh):
                 some.append(x)
-            if x in stores(Gh) and not self.items(f, x, Gh, names) or x not in stores(Gh) and not (type(t) is tuple and t[0] in ("list", "dict")):
+            if x in stores(Gh) and not self.items(f, x, Gh, names) or x not in stores(Gh) and not (isinstance(t, tuple) and t[0] in ("list", "dict")):
                 raise No("what the items are made from goes away")
         if len(some) > 1:                            # (one: `ready` looks if somebody else has it, so that this changes nothing)
             raise No("what the items are made from goes away")
@@ -781,7 +781,9 @@ class Fuse:
             for i in b.ins:
                 if i.op in ("load", "store"):
                     i.mode = new.get(i.mode, i.mode)
-        return list(new.values())
+        # those that only carry a value from one block to another have no reference of their own
+        owned = {held[a.n] for b in f.blocks for held in [{i.dst.n: i.mode for i in b.ins if i.op == "load"}] for i in b.ins if i.op == "release" for a in values(i) if a.n in held}
+        return [y for x, y in new.items() if x in owned or y in owned]
 
     def parts(self, f, Gh, Ch, put, take, item):
         """If the item is a tuple that is taken apart at once: a variable for each part -> [(variable, type)]"""

@@ -28,8 +28,8 @@ def flat(x):
 
 def length(t):
     """The number of items of a tuple, or None, of this type"""
-    t = t[1] if type(t) is tuple and t[0] == "opt" else t
-    return len(t) - 1 if type(t) is tuple and t[0] == "tuple" else 0
+    t = t[1] if isinstance(t, tuple) and t[0] == "opt" else t
+    return len(t) - 1 if isinstance(t, tuple) and t[0] == "tuple" else 0
 
 
 def item(t, k):

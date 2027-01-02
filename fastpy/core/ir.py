@@ -85,38 +85,70 @@ SCALAR = (INT, FLOAT, BOOL, CHAR)
 
 
 def is_list(t):
-    return type(t) is tuple and t[0] == "list"
+    return isinstance(t, tuple) and t[0] == "list"
 
 
 def is_sub(t):
     """("sub", X, T): an object of the class X, which is list in all but the name, with items T.  To work with it, it is taken as ("list", T)."""
-    return type(t) is tuple and t[0] == "sub"
+    return isinstance(t, tuple) and t[0] == "sub"
 
 
 def is_set(t):
-    return type(t) is tuple and t[0] in ("set", "frozenset")
+    return isinstance(t, tuple) and t[0] in ("set", "frozenset")
 
 
 def is_buf(t):
-    return type(t) is tuple and t[0] == "buf"
+    return isinstance(t, tuple) and t[0] == "buf"
 
 
 def head(t):
     """"list", "dict", "obj", ... for a type with parts, else the type itself"""
-    return t[0] if type(t) is tuple else t
+    return t[0] if isinstance(t, tuple) else t
 
 
 def is_tuple(t):
-    return type(t) is tuple and t[0] == "tuple"
+    return isinstance(t, tuple) and t[0] == "tuple"
+
+
+class Named(tuple):
+    """("tuple", T...) of a class X(NamedTuple): a tuple in all but the class of the object, which is made where Python may see it.  Never equal to the type of a tuple."""
+    def __new__(cls, name, fields, types, shows=False):
+        t = super().__new__(cls, ("tuple", *types))
+        t.name, t.fields, t.shows = name, tuple(fields), shows           # shows: it has a __repr__ or __str__ of its own
+        return t
+
+    def __eq__(self, other):
+        return self is other or type(other) is Named and self.name == other.name and tuple.__eq__(self, other)
+
+    def __ne__(self, other):
+        return not self == other
+
+    def __hash__(self):
+        return hash((self.name, tuple.__hash__(self)))
+
+    def __repr__(self):
+        return f"{self.name}{tuple(self)}"
+
+    def __reduce__(self):
+        return Named, (self.name, self.fields, self[1:], self.shows)
+
+
+def is_named(t):
+    return type(t) is Named
+
+
+def unnamed(t):
+    """The type in ordinary tuples, as a constant for Python: enough to tell which lists and dicts have native storage"""
+    return tuple(map(unnamed, t)) if isinstance(t, tuple) else t
 
 
 def is_opt(t):
-    return type(t) is tuple and t[0] == "opt"
+    return isinstance(t, tuple) and t[0] == "opt"
 
 
 def is_ref(t):
     """Is a value of this type a counted reference to a Python object?"""
-    return t in (STR, BYTES, OBJ) or type(t) is tuple and t[0] in ("list", "sub", "dict", "set", "frozenset", "obj", "opt", "fn", "any", "array")
+    return t in (STR, BYTES, OBJ) or isinstance(t, tuple) and t[0] in ("list", "sub", "dict", "set", "frozenset", "obj", "opt", "fn", "any", "array")
 
 
 def leaves(t):
@@ -166,9 +198,11 @@ def show(t):
         return "?"
     if t == CHAR:
         return "str"
-    if type(t) is tuple and t[0] in ("dict", "set", "frozenset", "tuple"):
+    if is_named(t):
+        return t.name
+    if isinstance(t, tuple) and t[0] in ("dict", "set", "frozenset", "tuple"):
         return f"{t[0]}[{', '.join(map(show, t[1:])) or '()'}]"
-    if type(t) is tuple and t[0] in ("obj", "opt"):
+    if isinstance(t, tuple) and t[0] in ("obj", "opt"):
         return t[1] if t[0] == "obj" else show(t[1]) + " | None"
     if t == ANY:
         return "object"
@@ -176,11 +210,11 @@ def show(t):
         return f"{t[1]}[{show(t[2])}]"
     if head(t) == "array":
         return f"array[{t[1]!r}]"
-    if type(t) is tuple and t[0] == "fn":
+    if isinstance(t, tuple) and t[0] == "fn":
         return f"Callable[[{', '.join(map(show, t[1]))}], {show(t[2])}]"
     if is_buf(t):
         return f"buffer[{t[1]}{f', {t[2]}' if t[2] > 1 else ''}]"
-    if type(t) is tuple and t[0] == "rec":
+    if isinstance(t, tuple) and t[0] == "rec":
         return f"({', '.join(map(show, t[1:]))})"
     return f"list[{show(t[1])}]" if is_list(t) else "None" if t == NONE else t
 
@@ -365,6 +399,7 @@ RT = {
 # (type of the first argument or None, result, can raise): f(first, n, array of n objects).  Results are new references.
 VRT = {
     "tuple": (None, OBJ, True), "o_tuple": (None, OBJ, True), "concat": (None, STR, True),     # concat: strings, and ints as decimal numbers
+    "named": (OBJ, OBJ, True),                       # an object of a class X(NamedTuple): the class, then the items
     "method": (OBJ, OBJ, True),                      # name, then the object and its arguments
     "call": (OBJ, OBJ, True), "resume": (OBJ, OBJ, True), "print": (None, NONE, True),
     "call_kw": (OBJ, OBJ, True), "method_kw": (OBJ, OBJ, True),        # names of the last arguments, then the function, or the name and the object

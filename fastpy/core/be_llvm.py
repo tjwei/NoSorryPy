@@ -612,7 +612,7 @@ class Emit:
         if slow:
             self.w(f"  br i1 {self.new(slow)}, label %{ok}, label %{bad}_")
             self.w(f"{bad}_:")
-        name = f"a tuple of {how[1]}" if head(how) == "tuple" else how[-1] if type(how) is tuple else how
+        name = how[2] if head(how) == "tuple" and len(how) == 3 else f"a tuple of {how[1]}" if head(how) == "tuple" else how[-1] if isinstance(how, tuple) else how
         if not self.f.quiet and i.other:
             self.w(f"  call void @rt_raise(i64 {EXC.index('OverflowError')}, ptr {self.v(Const('native int overflow', CSTR))}) #1")
         elif not self.f.quiet:

@@ -31,7 +31,7 @@ class Funcs(dict):
 def wide_type(t):
     """Is a t a native list or dict of ints?  Python may put larger numbers into it, and then it has another type."""
     t = t[1] if ir.is_opt(t) else t
-    return type(t) is tuple and (t[0] == "list" and t[1] == ir.INT or t[0] == "dict" and "i" in ir.dict_kinds(t))
+    return isinstance(t, tuple) and (t[0] == "list" and t[1] == ir.INT or t[0] == "dict" and "i" in ir.dict_kinds(t))
 
 
 def called(m, node):
@@ -226,7 +226,7 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
             m.plain |= bad.keys() & doubted
             before, funcs = funcs, lowered(funcs, bad.keys() & doubted)
             made = {n for n, f in before.items() if f is not funcs[n]}
-            for k in [k for k in memo if k in {id(before[n]) for n in made} or type(k) is tuple and k[0] in made]:         # (it goes by where they are, or by name)
+            for k in [k for k in memo if k in {id(before[n]) for n in made} or isinstance(k, tuple) and k[0] in made]:         # (it goes by where they are, or by name)
                 del memo[k]
             m.sums, bad, m.fields = exact.analyse(funcs, m.table, kinds, m.seen, memo)
         for n, why in bad.items():
@@ -380,9 +380,9 @@ def objects(table, classes=None):
             x = getattr(math, x)
         elif x == ("list", "O") or x == ("dict", "OO") or x in (("set", "?"), ("frozenset", "?")):
             x = {"list": list, "dict": dict, "set": set, "frozenset": frozenset}[x[0]]
-        elif type(x) is tuple and x[0] == "array":
+        elif isinstance(x, tuple) and x[0] == "array":
             x = EXAMPLES.setdefault(x[1], array.array(x[1]))
-        elif type(x) is tuple:
+        elif isinstance(x, tuple):
             x = (rt.nlist_types if x[0] == "list" else rt.ndict_types)[x[1]]
         else:
             x = {"str": str, "bytes": bytes, "tuple": tuple, "NoneType": type(None), "int": int, "float": float, "bool": bool, "array": array.array}[x]
@@ -414,7 +414,7 @@ def native(funcs, backend="llvm", **kw):
 
 def needs(t):
     """Is there a list or dict with native storage in a t?"""
-    return type(t) is tuple and (t[0] == "list" and not ir.plain_list(t) or t[0] == "dict" and ir.dict_kinds(t) != "OO" or t[0] in ("list", "dict", "tuple", "opt") and any(map(needs, t[1:])))
+    return isinstance(t, tuple) and (t[0] == "list" and not ir.plain_list(t) or t[0] == "dict" and ir.dict_kinds(t) != "OO" or t[0] in ("list", "dict", "tuple", "opt") and any(map(needs, t[1:])))
 
 
 def to_native(x, t, memo):
