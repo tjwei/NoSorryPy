@@ -8,7 +8,7 @@ import os
 import sys
 import types
 
-from . import apart, assume, bare, borrow, empty, exact, frames, free, fuse, generators, hand, ir, keys, once, parallel, passes, push, records, region, resume, stack, twin
+from . import apart, assume, bare, blind, borrow, empty, exact, frames, free, fuse, generators, hand, ir, keys, once, parallel, passes, push, records, region, resume, stack, twin
 from .check import MODULE, Diag, Module, Sig
 from .lower import Entry, Lower
 from ..theorems import rules as theorems
@@ -200,6 +200,7 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
             if old is None or n in again:
                 passes.items(f, funcs)
         return funcs
+    m.blind, m.blind_values, m.half, m.looked = blind.find(m) if m.strict_float else (set(), set(), set(), set())
     funcs = lowered()
     if meaning:
         return funcs, m.diags, m

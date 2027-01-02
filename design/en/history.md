@@ -194,7 +194,13 @@ A class with `NamedTuple` is now a tuple for the compiler, with a name: the fiel
 | spectral_norm | 0.56 ms | 21.7 ms |
 | deltablue | 0.18 ms | 2.28 ms |
 
-So this is the first difference that a program may allow by name: `__fastpy_relax__ = ("int_as_float",)`. The official programs in `official-exact` do, their times are not for strict mode. Next: to prove where nobody can tell. `scale(-1)` only multiplies floats by it.
+So this is the first difference that a program may allow by name: `__fastpy_relax__ = ("int_as_float",)`. The official programs in `official-exact` do, their times are not for strict mode.
+
+**Then the cost was reduced by proof** (`fastpy/core/blind.py`). A variable is *blind* if each use of it gives the same for 1 and 1.0: it is calculated or compared with something that is a float for certain, stored in a float field, or given to a parameter that is blind. That is a property of the whole program, the largest set for which it holds. So `v.scale(-1)` and `Vector(0, 0, 0)` are fast in strict mode. `total: float = 0`, added to in a loop and then returned, gets a companion that tells whether it is still the int. deltablue: 2.2 -> 0.22 ms, with the conversion allowed 0.18.
+
+It does not help where the ints go into tuples and lists that others read: raytrace, barnes_hut and spectral_norm need the relaxation, or `0.0`.
+
+A trap: a method that a class in ordinary Python overrides got `3.0` for `3`. What is proved is proved for the functions that are known. For others Python takes over.
 
 **Two older mistakes, found by random programs:** `abs(-2**63)` put into a list raised `OverflowError` in exact mode if the function had changed something before; and the older compiler, which gets what the new one does not take, did not make native lists in `{"a": [1]}`.
 

@@ -62,6 +62,9 @@ def used_whole(d):
     return out, out - apart - {n.id for n in ast.walk(d) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load) and id(n) not in good}
 
 
+FIELDS = "fields"                                    # arguments that go into the fields of a new object
+
+
 class Boxed:
     __slots__ = ("v", "ty")
 
@@ -121,6 +124,9 @@ class Lower:
             self.declare(x, t, x not in params or x in written or sig.gen)
             if is_tuple(t) and len(t) > 1 and not sig.gen and x in whole and (x not in params or x in written):
                 self.kept[x] = self.declare(f"{x}.=", OBJ)
+        for x in sorted(x for n, x in m.half if n == sig.name):
+            self.half[x] = self.declare(f"{x}.int", BOOL)
+            self.emit("store", [Const(False, BOOL)], mode=self.half[x])
         for x, _ in sig.params:
             self.f.params += [(y, self.f.locals[y]) for y in self.parts(x)]
         self.params = {y for y, _ in self.f.params}
@@ -154,6 +160,7 @@ class Lower:
         self.eternal = set()                         # temps that are None: never counted
         self.kept = {}                               # {variable with a tuple: the local that has the object it was given, or null}
         self.objects = set()                         # variables with a tuple that is kept as the object only
+        self.half = {}                               # {variable with a float: the local that tells whether Python has an int there}, see blind.py
         self.owning = []                             # locals that hold a reference of their own
         self.tmps, self.cold, self.edges, self.loops = [], [], {}, []
         self.sure = set()                            # attributes that are constants
@@ -254,7 +261,7 @@ class Lower:
             self.cur, self.pool = b, dict(used)
             with self.scope():
                 extra = [self.box(self.load(x)) for _, x in calls] + ([self.own(self.rt("late"))] if k is not None else [])
-                vals, loops = [self.box(self.get(x)) for x in names], []
+                vals, loops = [self.shown(x) for x in names], []
                 for x, flag in maybe.items():
                     if x == flag:                    # resume.hand_over sees that it is null
                         vals.append(self.box(self.load(x)))
@@ -264,7 +271,7 @@ class Lower:
                     self.cbr(self.load(flag), yes, no) if self.f.locals[flag] == BOOL else self.cbr(self.emit("isnull", [self.load(flag)], BOOL), no, yes)
                     self.cur = yes
                     with self.scope():
-                        self.store(v, self.cast(self.take(self.box(self.get(x))), OBJ))
+                        self.store(v, self.cast(self.take(self.shown(x)), OBJ))
                     self.br(on)
                     self.cur = no
                     self.store(v, self.take(self.konst(("const", resume.UNSET))))
@@ -480,6 +487,28 @@ class Lower:
 
     def store(self, x, v):
         self.emit("store", [v], mode=x)
+        if x in self.half:
+            self.emit("store", [Const(False, BOOL)], mode=self.half[x])
+
+    def was_int(self, value, targets):
+        """`targets` have got the int constant `value` as a float: that is noted for those where somebody may look (blind.py)"""
+        for t in targets if id(value) in self.m.blind_values else ():
+            if isinstance(t, ast.Name) and t.id in self.half:
+                self.emit("store", [Const(True, BOOL)], mode=self.half[t.id])
+
+    def shown(self, x):
+        """The variable x as an object for Python"""
+        v = self.get(x)
+        if x not in self.half:
+            return self.box(v)
+        r, a, b, end = self.result(OBJ), self.block("int", True), self.block("float", True), self.block("shown", True)
+        self.cbr(self.load(self.half[x]), a, b)
+        for self.cur, w in (a, lambda: self.emit("f2i", [self.get(x)], INT)), (b, lambda: self.get(x)):
+            with self.scope():
+                self.put(r, self.box(w()))
+            self.br(end)
+        self.cur = end
+        return self.finish_result(r)
 
     def br(self, b):
         self.cur.term = Instr("br", [b], line=self.line)
@@ -1132,8 +1161,10 @@ class Lower:
         """What the module has under this name now"""
         return self.make("obj_item", self.konst(("module", "")), self.konst(("const", name)))
 
-    def call_as(self, fn, shape, vals):
-        """Calls the object fn with the arguments that were written, see as_written()"""
+    def call_as(self, fn, shape, vals, near=False):
+        """Calls the object fn with the arguments that were written, see as_written().  near: some were ints, and this is not the function that cannot tell"""
+        if near:
+            self.must(Const(False, BOOL))
         got = sorted([(k, v) for k, v in zip(shape, vals) if k is not None], key=lambda x: (0, 1, 3)[x[0]] if type(x[0]) is int else 2)
         return self.vrt("call_star", self.konst(("const", tuple(k for k, _ in got))), [fn, *(v for _, v in got)])
 
@@ -1319,6 +1350,7 @@ class Lower:
                         self.store_to(t, self.borrow(v))
                 else:
                     self.store_to(t, v)
+            self.was_int(s.value, s.targets)
 
     def borrow(self, v):
         """v without the right to give its references away"""
@@ -1332,6 +1364,7 @@ class Lower:
         if s.value is not None:
             with self.scope():
                 self.store_to(s.target, self.to(s.value, self.target_type(s.target)))
+                self.was_int(s.value, [s.target])
 
     def s_AugAssign(self, s):
         t = s.target
@@ -2722,6 +2755,8 @@ class Lower:
         """e, where a `want` is needed"""
         if want is not None:
             self.settle(e, want)
+            if want == FLOAT and id(e) in self.m.blind_values and self.ty_or_none(e) in (INT, BOOL):
+                return self.near(self.expr(e))
         self.goal = e, want
         v = self.expr(e)
         if head(v.ty) == "any" and want != ANY and self.at and id(e) in self.kept:       # if it is something else, that is all that Python needs
@@ -2806,6 +2841,8 @@ class Lower:
             return self.konst(("helper", self.sig.node.fp_helpers[x]), ANY)
         if x in self.vty:
             self.chkset(x)
+            if x in self.half and id(e) in self.m.looked:
+                self.must(self.negate(self.load(self.half[x])))
             v = self.narrowed(self.get(x), e)
             if x in self.kept and isinstance(v, Tup):
                 v.kept = self.load(self.kept[x])
@@ -4092,20 +4129,34 @@ class Lower:
         op, a, b = other[:3]
         return self.make("finish_op", r, self.konst(("const", op)), *(self.cast(self.box(x), OBJ) for x in (a, b)), ty=OBJ)
 
-    def arguments(self, given, params):
+    def near(self, v):
+        """The int v for a variable with which nobody can tell 1 from 1.0 (blind.py)"""
+        if isinstance(v, Const):
+            if abs(v.v) <= 2**53:
+                return Const(float(v.v), FLOAT)
+        elif v.ty == INT:
+            self.must(self.small(v))
+        return self.flt(v)
+
+    def arguments(self, given, params, s=None):
         """Values for parameters, evaluated in the order in which they are written; whatever the function does, they stay alive."""
-        out = [None] * len(given)
+        out, near = [None] * len(given), False
+        blind = lambda k: params[k][1] == FLOAT and self.m.strict_float and (s is FIELDS or s is not None and (s.name, params[k][0]) in self.m.blind)
         order = sorted((k for k, a in enumerate(given) if not isinstance(a, Default)), key=lambda k: (given[k].lineno, given[k].col_offset))
         for n, k in enumerate(order):
-            v = self.to(given[k], params[k][1])
+            if blind(k) and self.ty_or_none(given[k]) in (INT, BOOL):
+                v, near = self.near(self.expr(given[k])), True
+            else:
+                v = self.to(given[k], params[k][1])
             out[k] = v if isinstance(given[k], ast.Name) and not isinstance(v, Boxed) else self.pin(self.split(v) if is_tuple(v.ty) else v)
-        return [self.cast(self.konst(("default", str(a.value))), ANY) if isinstance(a, Default) and type(a.value) is Given else self.conv(self.held(a.value.id) if isinstance(a.value, ast.Name) else self.literal(a.value), t) if isinstance(a, Default) else v for a, v, (_, t) in zip(given, out, params)]
+        self.nearly = near                           # (did an int become a float, where nobody can tell?)
+        return [self.cast(self.konst(("default", str(a.value))), ANY) if isinstance(a, Default) and type(a.value) is Given else self.conv(self.held(a.value.id) if isinstance(a.value, ast.Name) else self.literal(a.value), t) if isinstance(a, Default) and not (type(a.value) in (int, bool) and blind(k)) else self.near(self.literal(a.value)) if isinstance(a, Default) else v for k, (a, v, (_, t)) in enumerate(zip(given, out, params))]
 
-    def invoke(self, s, vals, cls, name, ty=None, shape=()):
-        """Calls the method `name` of vals[0], which is a `cls` or something below it."""
+    def invoke(self, s, vals, cls, name, ty=None, shape=(), near=False):
+        """Calls the method `name` of vals[0], which is a `cls` or something below it.  near: see call_as"""
         if self.op is not None and self.knode is None:
             e, self.op = self.op, None
-            return self.value_of(e, self.invoke, s, vals, cls, name, ty, shape)
+            return self.value_of(e, self.invoke, s, vals, cls, name, ty, shape, near)
         for v in vals:                               # nothing assigns to our own variables during the call
             if (is_ref(v.ty) or is_tuple(v.ty)) and not (isinstance(v, Temp) and self.base(v).n in self.mine):
                 self.pin(v)
@@ -4113,7 +4164,7 @@ class Lower:
         if other_ is not None and other_[0] == "straight":
             other_ = other_[1]
         elif other_ is not None and other_ != "passed" and other_[0][0] != "i" and self.reflects(other_, vals, cls):
-            return self.reflected(other_, vals, lambda: self.invoke(s, vals, cls, name, ty, shape), s.ret if ty is None else ty)
+            return self.reflected(other_, vals, lambda: self.invoke(s, vals, cls, name, ty, shape, near), s.ret if ty is None else ty)
         c, e = self.m.classes[cls], self.knode       # (e: the call that this is the value of)
         odd = self.m.odd(c, s) if self.m.usual(c, s) else ()
         for x in odd if self.m.exact else ():        # before anything is done
@@ -4143,6 +4194,8 @@ class Lower:
             self.br(end)
             self.cur = no
         self.cur.rare = self.cur.name[:3] == "not"    # (behind the tests for those that are known)
+        if near:                                     # (it may tell 1 from 1.0)
+            self.must(Const(False, BOOL))
         with self.scope():                           # a class that is not known here
             whole = other_ is not None and other_ != "passed" and other_[0][0] != "i"
             if whole:
@@ -4198,17 +4251,19 @@ class Lower:
         if not skip:
             if virtual and isinstance(e.func, ast.Attribute):        # a static method, through an object
                 self.expr(e.func.value)
-            flag, vals = self.out_of_date(), self.arguments(given, s.params)
+            flag, vals = self.out_of_date(), self.arguments(given, s.params, s)
+            near = self.nearly
             find = lambda: self.make("obj_attr", self.cast(self.variable(s.cls.name), OBJ), self.konst(("const", s.name.rpartition(".")[2]), STR), ty=OBJ) if s.cls else self.variable(s.name)
-            return self.looked_up(s.ret, lambda: self.value_of(e, self.call, s, vals), lambda: self.call_as(find(), self.as_written(e, s, given, 0), vals), flag)
+            return self.looked_up(s.ret, lambda: self.value_of(e, self.call, s, vals), lambda: self.call_as(find(), self.as_written(e, s, given, 0), vals, near), flag)
         o = self.receiver(e.func)
         if not isinstance(e.func.value, ast.Name):
             self.pin(o)
-        flag, vals = self.out_of_date(), [o, *self.arguments(given, s.params[1:])]
+        flag, vals = self.out_of_date(), [o, *self.arguments(given, s.params[1:], s)]
+        near = self.nearly
         t = self.ty_or_none(e)
         t, shape = t if t is not None else NONE, self.as_written(e, s, given)
-        return self.looked_up(t, lambda: self.value_of(e, self.invoke, s, vals, o.ty[1], e.func.attr, t, shape), lambda: self.call_as(
-            self.make("obj_attr", self.cast(self.box(o), OBJ), self.konst(("const", e.func.attr), STR), ty=OBJ), shape, vals[1:]), flag)
+        return self.looked_up(t, lambda: self.value_of(e, self.invoke, s, vals, o.ty[1], e.func.attr, t, shape, near), lambda: self.call_as(
+            self.make("obj_attr", self.cast(self.box(o), OBJ), self.konst(("const", e.func.attr), STR), ty=OBJ), shape, vals[1:], near), flag)
 
     def value_of(self, e, how, *args):
         """how(*args), in which every call gives the value of the expression e"""
@@ -4241,7 +4296,7 @@ class Lower:
         return self.finish_result(out)
 
     def c_super(self, e, s, given, virtual):
-        return self.value_of(e, self.call, s, [self.get(self.sig.params[0][0]), *self.arguments(given, s.params[1:])])
+        return self.value_of(e, self.call, s, [self.get(self.sig.params[0][0]), *self.arguments(given, s.params[1:], s)])
 
     def c_list_sub(self, e, t):
         return self.make("list_sub", self.konst(("global", t[1])), ty=t)
@@ -4249,12 +4304,12 @@ class Lower:
     def c_new(self, e, c, init, given):
         if init is None:
             fields = list(c.fields.values()) if given else []
-            vals = self.arguments(given, [(None, t) for _, t in fields])
+            vals = self.arguments(given, [(None, t) for _, t in fields], FIELDS)
             o = self.make("new", self.konst(("class", c.name)), ty=("obj", c.name))
             for (k, t), v in zip(fields, vals):
                 self.init_field(o, k, t, v, True)
             return o
-        vals = self.arguments(given, init.params[1:])
+        vals = self.arguments(given, init.params[1:], init)
         o = self.make("new", self.konst(("class", c.name)), ty=("obj", c.name))
         self.call(init, [o, *vals])
         return o

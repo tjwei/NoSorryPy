@@ -84,7 +84,7 @@ When a number does not fit, Python goes on from that statement, with the values 
 
 An argument of another type than annotated is no error in exact mode either: Python runs the function.
 
-An `int` given where a `float` is annotated stays an `int` in exact mode: Python goes on from there, which is slow if it happens often. Write `0.0` instead of `0`, or allow the difference by name:
+An `int` given where a `float` is annotated stays an `int` in exact mode. Where nobody can tell the difference, as for a factor that only multiplies floats, this costs nothing. Elsewhere Python goes on from there, which is slow if it happens often. Write `0.0` instead of `0`, or allow the difference by name:
 
 ```python
 __fastpy_exact__ = True
