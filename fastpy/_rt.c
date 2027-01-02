@@ -468,14 +468,14 @@ static PyObject*enter(jit_entry f,PyObject*const*a,Py_ssize_t n){ int p=RT.promo
 static PyObject*jf_slow(PyObject*self,PyObject*const*args,Py_ssize_t n,PyObject*kw){ JitFunc*f=(JitFunc*)self; Sig*s=f->sig; PyObject*t=NULL,*d=NULL,*q=NULL,*r=NULL,*small[24],**a=small,*own[2]={NULL,NULL};
     if(s&&f->hook!=Py_None){ if(s->nfull>24&&!(a=PyMem_Malloc((size_t)s->nfull*sizeof*a))) return PyErr_NoMemory(); int py=PyFunction_Check(f->func);
         int ok=sig_bind(s,py?PyFunction_GET_DEFAULTS(f->func):NULL,py?PyFunction_GET_KW_DEFAULTS(f->func):NULL,args,n,kw,a,own); if(ok<0) goto end;
-        if(ok){ if(f->entry&&(kw||n!=f->nparams)){ r=enter(f->entry,a,s->nfull); if(r!=RT.mismatch) goto end; Py_CLEAR(r); } q=PyTuple_New(s->nfull); if(!q) goto end; for(int i=0;i<s->nfull;i++) PyTuple_SET_ITEM(q,i,Py_NewRef(a[i])); } }
+        if(ok){ if(f->entry&&(kw||n!=f->nparams)){ r=enter(f->entry,a,s->nfull); if(r!=RT.mismatch) goto end; f->restarts++; Py_CLEAR(r); } q=PyTuple_New(s->nfull); if(!q) goto end; for(int i=0;i<s->nfull;i++) PyTuple_SET_ITEM(q,i,Py_NewRef(a[i])); } }
     t=PyTuple_New(n); if(!t) goto end; for(Py_ssize_t i=0;i<n;i++) PyTuple_SET_ITEM(t,i,Py_NewRef(args[i]));
     if(kw){ d=PyDict_New(); if(!d) goto end; for(Py_ssize_t i=0;i<PyTuple_GET_SIZE(kw);i++) if(PyDict_SetItem(d,PyTuple_GET_ITEM(kw,i),args[n+i])) goto end; }
     if(f->hook==Py_None) r=PyObject_Call(f->func,t,d); else r=PyObject_CallFunctionObjArgs(f->hook,self,t,d?d:Py_None,q?q:Py_None,NULL);
     if(r==say_plain){ Py_DECREF(r); r=PyObject_Call(f->func,t,d); } else if(r==say_again){ Py_DECREF(r); r=jf_vc(self,args,(size_t)n,kw); }
  end: if(a!=small) PyMem_Free(a); Py_XDECREF(own[0]); Py_XDECREF(own[1]); Py_XDECREF(t); Py_XDECREF(d); Py_XDECREF(q); return r; }
 static PyObject*jf_vc(PyObject*self,PyObject*const*args,size_t nf,PyObject*kw){ JitFunc*f=(JitFunc*)self; Py_ssize_t n=PyVectorcall_NARGS(nf);
-    if(LIKELY(f->entry&&!kw&&n==f->nparams)){ PyObject*r=enter(f->entry,args,n); if(LIKELY(r!=RT.mismatch)) return r; Py_DECREF(r); }
+    if(LIKELY(f->entry&&!kw&&n==f->nparams)){ PyObject*r=enter(f->entry,args,n); if(LIKELY(r!=RT.mismatch)) return r; f->restarts++; Py_DECREF(r); }
     return jf_slow(self,args,n,kw); }
 static PyObject*jf_new(PyTypeObject*t,PyObject*a,PyObject*k){ PyObject*fn,*hook; if(!PyArg_ParseTuple(a,"OO",&fn,&hook)) return NULL; JitFunc*f=(JitFunc*)t->tp_alloc(t,0); if(!f) return NULL; f->vc=jf_vc; f->func=Py_NewRef(fn); f->hook=Py_NewRef(hook); return (PyObject*)f; }
 static int jf_traverse(PyObject*o,visitproc visit,void*arg){ JitFunc*f=(JitFunc*)o; Py_VISIT(Py_TYPE(o));Py_VISIT(f->func);Py_VISIT(f->hook);Py_VISIT(f->dict);Py_VISIT(f->sig);return 0; }
@@ -499,6 +499,7 @@ static PyObject*jf_reduce(PyObject*o,PyObject*_){ return PyObject_GetAttrString(
 static PyMethodDef jf_methods[]={{"__reduce__",jf_reduce,METH_NOARGS},{0}};
 static PyType_Slot jf_slots[]={{Py_tp_repr,jf_repr},{Py_tp_methods,jf_methods},{Py_tp_new,jf_new},{Py_tp_call,PyVectorcall_Call},{Py_tp_dealloc,jf_dealloc},{Py_tp_traverse,jf_traverse},{Py_tp_clear,jf_clear},{Py_tp_descr_get,jf_get},{Py_tp_getattro,jf_getattro},{Py_tp_setattro,jf_setattro},{Py_tp_members,jf_members},{0}};
 static PyType_Spec jf_spec={"fastpy._rt.JitFunc",sizeof(JitFunc),0,Py_TPFLAGS_DEFAULT|Py_TPFLAGS_HAVE_GC|Py_TPFLAGS_HAVE_VECTORCALL|Py_TPFLAGS_METHOD_DESCRIPTOR,jf_slots};
+static PyObject*restarts(PyObject*_,PyObject*f){ if(!Py_IS_TYPE(f,(PyTypeObject*)RT.jitfunc)){ PyErr_SetString(PyExc_TypeError,"restarts() needs a compiled function"); return NULL; } return PyLong_FromSsize_t(((JitFunc*)f)->restarts); }
 static PyObject*set_entry(PyObject*_,PyObject*a){ PyObject*f;unsigned long long p;Py_ssize_t n; if(!PyArg_ParseTuple(a,"O!Kn",RT.jitfunc,&f,&p,&n)) return NULL; ((JitFunc*)f)->entry=(jit_entry)p; ((JitFunc*)f)->nparams=n; Py_RETURN_NONE; }
 
 static PyObject*pin(PyObject*_,PyObject*o){ if(is_nl(o)) ((NList*)o)->pin=1; else if(is_nd(o)) ((NDict*)o)->pin=1; Py_RETURN_NONE; }
@@ -512,7 +513,7 @@ static PyObject*watch_type(PyObject*_,PyObject*a){ PyObject*t,*f; if(!PyArg_Pars
     if(PyType_Watch(twatch,t)<0) return NULL; Py_RETURN_NONE; }
 /* array.array, for native code: not at start-up, since the module loads `collections` */
 static PyObject*arrays(PyObject*self,PyObject*no){ if(!RT.arraytype){ PyObject*am=PyImport_ImportModule("array"); if(!am) return NULL; RT.arraytype=(PyTypeObject*)PyObject_GetAttrString(am,"array"); Py_DECREF(am); if(!RT.arraytype) return NULL; } Py_RETURN_NONE; }
-static PyMethodDef mm[]={{"arrays",arrays,METH_NOARGS},{"watch_type",watch_type,METH_VARARGS},{"pin",pin,METH_O},{"outdated",outdated,METH_NOARGS},{"make_struct",make_struct,METH_VARARGS},{"set_entry",set_entry,METH_VARARGS},{"watch",watch,METH_VARARGS},{"gcell",gcell,METH_VARARGS},{"trust_field",trust_field,METH_NOARGS},{"set_field_check",set_field_check,METH_O},{"field_seen",field_seen,METH_VARARGS},{"field_limit",field_limit,METH_VARARGS},{"set_limit_hook",set_limit_hook,METH_O},{"set_closure_hook",set_closure_hook,METH_O},{"set_class_hook",set_class_hook,METH_O},{0}};
+static PyMethodDef mm[]={{"arrays",arrays,METH_NOARGS},{"watch_type",watch_type,METH_VARARGS},{"pin",pin,METH_O},{"outdated",outdated,METH_NOARGS},{"make_struct",make_struct,METH_VARARGS},{"restarts",restarts,METH_O,NULL},{"set_entry",set_entry,METH_VARARGS},{"watch",watch,METH_VARARGS},{"gcell",gcell,METH_VARARGS},{"trust_field",trust_field,METH_NOARGS},{"set_field_check",set_field_check,METH_O},{"field_seen",field_seen,METH_VARARGS},{"field_limit",field_limit,METH_VARARGS},{"set_limit_hook",set_limit_hook,METH_O},{"set_closure_hook",set_closure_hook,METH_O},{"set_class_hook",set_class_hook,METH_O},{0}};
 static struct PyModuleDef md={PyModuleDef_HEAD_INIT,"_rt",NULL,-1,mm};
 #ifdef __GLIBC__
 #include <malloc.h>

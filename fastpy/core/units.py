@@ -199,6 +199,8 @@ def place(tree, line):
 def fill(i, g, C):
     """What the bridge for ordinary lists and dicts needs to know"""
     a = i.node.args
+    if i.bridge is not None and driver.noted is not None:      # explain.py adds them up
+        i.past = [*getattr(i, "past", ()), i.bridge]
     i.entry_params, i.entry_auto, i.bridge = [], set(), None
     if i.saved is None:
         i.saved = i.node

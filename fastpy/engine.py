@@ -416,6 +416,12 @@ class Unit:
         finally:
             Unit.busy = False
 
+    def tell(self):
+        if VERBOSE:
+            for i in self.fns.values():
+                if i.bad and i.jf not in self.core:
+                    print(f"[fastpy] interpreting {i.name}: {i.bad}", file=sys.stderr)
+
     def compile_(self, info):
         """The first time, everything whose types are known; later only `info` and what it uses. Entries that exist stay valid:
         the new code has copies of its own of the functions it shares with older code, specialised for its own calls."""
@@ -450,6 +456,7 @@ class Unit:
                             i.bad, i.passed = units.why.get(i.name, "it has no types for all parameters"), 3
                             i.jf.hook = self.hook
                 self.size, self.had = len(self.globals), set(self.globals)
+                self.tell()
             if self.exact or info.jf in self.core:
                 self.stale = False
                 return
@@ -465,10 +472,7 @@ class Unit:
         n = _loaded[name] = _loaded.get(name, 0) + 1
         if n > 1:                                    # the same text in another module: the system would give the same code again, with the variables of the first one
             name += f"_{n}"
-        if VERBOSE:
-            for i in self.fns.values():
-                if i.bad:
-                    print(f"[fastpy] interpreting {i.name}: {i.bad}", file=sys.stderr)
+        self.tell()
         self.stale = False
         if not entries:
             return

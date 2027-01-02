@@ -111,7 +111,7 @@ Compiled code is kept in the cache. In exact mode a part of the analysis is repe
 
 ## Make a program faster
 
-1. **Look whether it is compiled at all**: `FASTPY_VERBOSE=1`.
+1. **Ask what is in the way**: `python -m fastpy.core explain prog.py arguments` runs the program once and then names, for each `@native` function, the lines in loops where Python still does the work, lists and dicts that take longer to convert than to use, calls that Python had to finish, and functions that are not compiled, with the reason. `--threads` adds why a function holds the GIL.
 2. **Compile the whole loop, not only what is called in it.** A call from Python into a compiled function costs about as much as any Python call.
 3. **Let compiled functions make the lists.** An ordinary `list` from Python is converted on every call, about 10 ns for each item. A list that came from a `@native` function is used as it is. For large data, use an array and [`buffer`](buffers.md).
 4. **Use `@native` classes** for objects in inner loops, not ordinary ones.

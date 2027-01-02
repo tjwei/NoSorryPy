@@ -5,6 +5,7 @@
        --lean                                   let Lean look at the proofs
        --native                                 hold the file to the types of native code, also if it does not import fastpy
    python -m fastpy.core suggest [--write] FILE [arguments]    run it once, and look for premises that make its functions faster (suggest.py)
+   python -m fastpy.core explain [--json] [--threads] FILE|-m MODULE [arguments]    run it once, and say what keeps its functions from being fast (explain.py)
    python -m fastpy.core run script.py|-m module [arguments]    compile everything that is imported, then run it
    python -m fastpy.core build [-j N] PACKAGE|FILE|DIRECTORY|stdlib     the same ahead of time, optimised
    python -m fastpy.core ir|llvm|llvm-opt|c FILE    show a stage of the compilation"""
@@ -15,11 +16,14 @@ import sys
 
 def main(argv):
     from .. import UNSUPPORTED
-    if UNSUPPORTED and argv[:1] in (["run"], ["build"], ["suggest"]):
+    if UNSUPPORTED and argv[:1] in (["run"], ["build"], ["suggest"], ["explain"]):
         sys.exit(UNSUPPORTED)
     if argv[:1] == ["run"] and argv[1:]:
         from . import hook
         return hook.main(argv[1:])
+    if argv[:1] == ["explain"] and argv[1:]:
+        from . import explain
+        return explain.main(argv[1:])
     if argv[:1] == ["build"] and argv[1:]:
         from . import build
         return build.main(argv[1:])

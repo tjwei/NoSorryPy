@@ -303,6 +303,7 @@ class Bridge:
         self.rt, self.on, self.never, self.given = rt, True, False, {}      # given: {thread: what it has handed to the compiled code}
         self.exact = bool(info.fn.__globals__.get("__fastpy_exact__"))
         self.t_copy = self.t_run = 0.0
+        self.restarts = 0                            # calls that Python did after all, from the start: explain.py
         self.tried = {}                              # {how large the arguments are: see `pick`}
         self.types, self.mutates = {i: bare(t) for i, (n, t) in enumerate(info.entry_params) if n in info.entry_auto}, False
         try:
@@ -430,6 +431,7 @@ class Bridge:
         try:
             r = self.go(info, info.jf, new)
         except self.Again:                           # the function starts again with the lists as they were
+            self.restarts += 1
             self.back(me, old)
             memo.clear()
             return self.go(info, info.fn, args)

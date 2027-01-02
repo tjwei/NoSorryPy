@@ -35,7 +35,8 @@ typedef PyObject *(*jit_entry)(PyObject *const *args, Py_ssize_t nargs);
 /* how call arguments map to parameters: positional ones first, then keyword-only, *args, **kwargs */
 typedef struct { PyObject_HEAD PyObject *names; int argc, posonly, kwonly, varargs, varkw, nfull; PyObject *info; } Sig;
 struct JitFunc { PyObject_HEAD vectorcallfunc vc; jit_entry entry; Py_ssize_t nparams;       /* nparams: exact count of a plain call, or -1 */
-    PyObject *func, *hook, *dict, *weak; Sig *sig; };
+    PyObject *func, *hook, *dict, *weak; Sig *sig;
+    Py_ssize_t restarts; /* calls that Python did from the start after all: explain.py */ };
 /* a function object made inside compiled code; `caps` are the values and cells it closes over */
 typedef struct { PyObject_VAR_HEAD vectorcallfunc vc; jit_entry entry; Sig *sig; PyObject *defaults, *kwdefaults, *dict, *weak; PyObject *caps[1]; } Closure;
 /* a variable shared between functions, stored with its own C type */

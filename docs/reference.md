@@ -11,6 +11,7 @@
 | `python -m fastpy.core run -m MODULE [arguments]` | The same for a module |
 | `python -m fastpy.core build [-j N] NAME…` | Compile packages, files, directories or `stdlib` ahead of time, optimised |
 | `python -m fastpy.core check FILE…` | Report mistakes without running |
+| `python -m fastpy.core explain [--threads] [--json] FILE\|-m MODULE [arguments]` | Run once, and say what keeps its `@native` functions from being fast |
 | `python -m fastpy.core suggest [--write] FILE [arguments]` | Run once, and look for premises that make it faster |
 | `python -m fastpy.core.infer FILE` | Print the program with types added |
 | `python -m fastpy.core ir FILE` | Show a stage of the compilation; also `llvm`, `llvm-opt`, `c` |

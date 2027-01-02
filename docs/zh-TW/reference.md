@@ -11,6 +11,7 @@
 | `python -m fastpy.core run -m 模組 [參數]` | 同上，對象是模組 |
 | `python -m fastpy.core build [-j N] 名稱…` | 事先編譯並最佳化套件、檔案、目錄或 `stdlib` |
 | `python -m fastpy.core check 檔案…` | 不執行，列出錯誤 |
+| `python -m fastpy.core explain [--threads] [--json] 檔案\|-m 模組 [參數]` | 執行一次，說明 `@native` 函數為什麼沒變快 |
 | `python -m fastpy.core suggest [--write] 檔案 [參數]` | 執行一次，找出能加速的前提 |
 | `python -m fastpy.core.infer 檔案` | 印出加上型別的程式 |
 | `python -m fastpy.core ir 檔案` | 看編譯的中間階段；也可以是 `llvm`、`llvm-opt`、`c` |

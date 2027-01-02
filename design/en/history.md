@@ -104,6 +104,11 @@ These came up in discussion, and everything else follows from them.
 - Where the function cannot be compiled like that, it is written back as it was and tried again, so that it is never worse than before.
 - Slower than CPython: `max(d, key=d.get)` for a `d` from outside, 0.41 -> 0.67 ms. The dict is copied into a table of ours at each call, which one pass does not pay back. In exact mode this is now measured for each size of the arguments, and Python runs the call if it is faster: 0.41 ms. In the default mode an integer that is too large raises an exception, and whether it does must not depend on a clock, so there it stays as it is.
 
+## 2027-01-02: saying what is slow
+
+- `python -m fastpy.core explain prog.py`. A function can be compiled and still leave every step to Python; until now nothing showed that. The lines come from the code that is really used, the counts from one run.
+- `FASTPY_VERBOSE=1` said nothing at all in exact mode, against the documentation. Nobody had tested it; now there is a test.
+
 ## Lessons
 
 Most of these cost a day or a wrong claim:

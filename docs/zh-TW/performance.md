@@ -111,7 +111,7 @@ NODE=node PYPY=pypy3 python benchmarks/languages/compare.py
 
 ## 讓程式更快
 
-1. **先看有沒有編譯**：`FASTPY_VERBOSE=1`。
+1. **先問是什麼拖慢了它**：`python -m fastpy.core explain prog.py 參數` 會執行一次程式，再逐個 `@native` 函數列出：迴圈裡仍由 Python 做的是哪幾行、哪些 list 與 dict 轉換比使用還花時間、哪些呼叫最後由 Python 做完，以及沒有編譯的函數和原因。加上 `--threads` 會再說明函數為什麼拿著 GIL。
 2. **編譯整個迴圈，不要只編譯迴圈裡呼叫的函數。** 從 Python 呼叫編譯的函數，代價和一般的 Python 呼叫差不多。
 3. **讓編譯的函數建立 list。** 從 Python 傳來的一般 `list` 每次呼叫都要轉換，每一項約 10 ns；`@native` 函數做出來的 list 直接使用。資料很大時，用陣列配 [`buffer`](buffers.md)。
 4. **內層迴圈用到的物件，用 `@native` 類別**，不要用一般的類別。

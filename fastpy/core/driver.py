@@ -107,6 +107,9 @@ class Everything:
         return self
 
 
+noted = None                                         # explain.py wants to see what comes out
+
+
 def build(src, file="<source>", optimize=True, meaning=False, methods=None, chosen_fns=None, **kw):
     """source or syntax tree -> (functions of IR, or None when there are errors; diagnostics; Module)
 
@@ -309,6 +312,8 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
         if optimize and theorems.proved("twin"):
             m.twins = getattr(m, "twins", 0) + twin.twins(f)
         ir.verify(f, funcs)
+    if noted is not None:
+        noted(funcs, m, file)
     return funcs, m.diags, m
 
 
