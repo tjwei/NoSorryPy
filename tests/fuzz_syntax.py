@@ -244,7 +244,7 @@ def show(x):
 def once(f, n):
     T.clear(); BUDGET[0] = 0
     try: r = show(f(n, None))
-    except (RecursionError, MemoryError) as e: r = type(e).__name__
+    except (RecursionError, MemoryError): r = 'too deep'
     except Exception as e: r = type(e).__name__, str(e)
     return repr((r, T))
 def refs(): gc.collect(); return sys.getallocatedblocks()
