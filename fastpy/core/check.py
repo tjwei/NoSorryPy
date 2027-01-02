@@ -12,6 +12,7 @@ import sys
 from dataclasses import asdict, dataclass
 
 from . import match
+from .keys import keyed
 from ..theorems import apply as theorems
 from .ir import ARRAY, ANY, BOOL, BYTES, CHAR, FLOAT, INT, MATH, NONE, OBJ, STR, EXC, ELEM, head, is_buf, is_list, is_opt, is_ref, is_set, is_sub, is_tuple, show
 
@@ -3094,6 +3095,12 @@ class Checker:
         if spec and spec[0] == "**":                 # any number of them.  (Python takes the items of the second one when it is done with the first, and a dict as it is by then)
             late = any(isinstance(a, ast.GeneratorExp) or isinstance(a, ast.Call) and isinstance(a.func, ast.Name) and a.func.id in ("map", "filter", "zip", "enumerate", "reversed", "iter") or k and any(isinstance(n, (ast.NamedExpr, ast.Await, ast.Yield, ast.YieldFrom, ast.GeneratorExp)) or isinstance(n, ast.Call) and not (isinstance(n.func, ast.Name) and n.func.id in ("list", "tuple", "set", "frozenset", "dict", "sorted", "range", "len", "str")) for n in ast.walk(a)) for k, a in enumerate(e.args))
             spec = None if late and len(e.args) > 1 else ("*" * len(e.args), spec[1])
+        if keyed(e):
+            if not is_list(t):
+                self.err("unsupported", e, f"method 'sort' of {show(t)} is not supported yet with these arguments")
+                return None
+            self.m.calls[id(e)] = "method", name, "", NONE
+            return self.keyed(e, name, want) and NONE
         if name == "join" and t == BYTES and len(e.args) == 1 and (self.m.exact and isinstance(e.args[0], ast.GeneratorExp) or self.item(e.args[0]) != BYTES):
             spec = None                              # (Python's own join knows what to do with them)
         if spec is None or name in ("sort",) and [k.arg for k in e.keywords] not in ([], ["reverse"]) or name != "sort" and e.keywords:
@@ -3165,8 +3172,31 @@ class Checker:
         self.m.calls[id(e)] = "method", name, args, ret
         return ret
 
+    def keyed(self, e, name, want):
+        """sorted, min, max and list.sort with a key, see keys.py"""
+        gen = e.args[0]
+        for k in e.keywords:
+            if k.arg == "reverse":
+                self.fits(self.expr(k.value), BOOL, k.value)
+        k = self.plain(self.comprehension(gen, gen.elt))
+        t = self.plain(self.m.types.get(id(gen.generators[0].target)))
+        if k is None or t is None:
+            return None
+        if open_(t) or open_(k) or is_buf(t) or is_buf(k):
+            self.err("type", e, f"{name} of {show(t)} by {show(k)} is not supported")
+            return None
+        if not self.comparable(k, k, True):
+            if not self.m.ok(k, ANY):
+                self.err("type", e, f"{show(k)} cannot be compared")
+                return None
+            k = ANY
+        self.m.types[id(gen)] = ("list", wide(k))
+        return ("list", ANY if self.all and self.m.ok(t, ANY) else wide(t)) if name == "sorted" else t
+
     def builtin(self, e, name, want):
         self.m.calls[id(e)] = "builtin", name
+        if keyed(e):
+            return self.keyed(e, name, want)
         n, kw = len(e.args), {k.arg: k.value for k in e.keywords}
         if name == "print":
             for a in [*e.args, *kw.values()]:

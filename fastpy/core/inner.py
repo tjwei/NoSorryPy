@@ -21,7 +21,7 @@ import functools
 import types
 import warnings
 
-from . import match
+from . import keys, match
 from .resume import Replace, imports
 
 DEFS = ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef
@@ -57,7 +57,7 @@ def eaten(fn):
     out = set()
     for n in ast.walk(fn):
         if isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.GeneratorExp) and len(n.args) == 1 and (
-                isinstance(n.func, ast.Name) and n.func.id in EATERS or isinstance(n.func, ast.Attribute) and n.func.attr == "join"):
+                isinstance(n.func, ast.Name) and n.func.id in EATERS or isinstance(n.func, ast.Attribute) and (n.func.attr == "join" or keys.keyed(n))):
             out.add(id(n.args[0]))
         elif isinstance(n, (ast.For, ast.comprehension)) and isinstance(n.iter, ast.GeneratorExp):
             out.add(id(n.iter))
@@ -102,7 +102,7 @@ def compiled(e, cells, args, file, flags, share=False):
     m = ast.fix_missing_locations(ast.Module([ast.copy_location(f, e)], []))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return codes(codes(compile(m, file, "exec", flags, dont_inherit=True))[0])[0]
+        return codes(codes(compile(keys.back(m), file, "exec", flags, dont_inherit=True))[0])[0]
 
 
 def renamed(co, new):
@@ -199,7 +199,7 @@ class Cases:
         f = ast.FunctionDef("m'", ast.arguments([], [ast.arg("s'"), *map(ast.arg, uses)], None, [], [], None, []), body, [])
         m = ast.fix_missing_locations(ast.Module([ast.copy_location(f, s)], []))
         try:
-            co = codes(compile(m, self.file, "exec", self.flags, dont_inherit=True))[0]
+            co = codes(compile(keys.back(m), self.file, "exec", self.flags, dont_inherit=True))[0]
         except SyntaxError:
             raise No
         return functools.partial(self.make, co, self.g, 0)

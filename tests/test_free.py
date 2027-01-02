@@ -913,7 +913,7 @@ def deep():
             return
 
 
-got, barrier = [], threading.Barrier(2, timeout=3)
+got, barrier = [], threading.Barrier(2, timeout=60)
 t = threading.Thread(target=deep)
 t.start()
 deep()

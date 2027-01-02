@@ -117,7 +117,7 @@ class Touch:
             return
         if o == "call":
             return self.call(i)
-        if o == "lsetlen" or o == "rt" and i.mode in ("list_grow", "pop", "extend", "list_insert", "list_del", "set_slice", "set_two", "set_part", "sort", "reverse"):
+        if o == "lsetlen" or o == "rt" and i.mode in ("list_grow", "pop", "extend", "list_insert", "list_del", "set_slice", "set_two", "set_part", "sort", "sort_by", "reverse"):
             return self.no("it changes the length or the order of a list")
         if o == "fset":
             return self.no("it changes a field of an object")

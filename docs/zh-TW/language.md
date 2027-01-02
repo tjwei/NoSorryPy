@@ -141,12 +141,13 @@ dataclass、`NamedTuple`、`defaultdict` 還不是原生型別。
 - 所有種類的參數、預設值、`*args`、`**kwargs`、`f(*xs, **d)`
 - 產生器：`yield`、`yield from`、`send`
 - 巢狀函數、`lambda`、closure、函數裡的 `import`
+- `sorted`、`min`、`max` 與 `xs.sort` 的 `key=`：只有一個參數的 `lambda`、模組裡的函數、`len`、`str`、`abs` 等，或 `d.get`，會直接在原處編譯
 - f-string，以及 `str`、`list`、`dict`、`set` 的方法
 - `math`、`time`、`random`
 
 留給 Python 執行、答案相同的：`async` 產生器與推導式、`except*`、t-string、在 closure 上寫 `@native`。設 `FASTPY_VERBOSE=1` 可以看到是哪些函數。
 
-有些語法雖然會編譯，但幾乎不比 CPython 快，因為值必須是 Python 物件：`*args`、把 closure 傳來傳去再呼叫、`sort(key=…)`、`send`。
+有些語法雖然會編譯，但幾乎不比 CPython 快，因為值必須是 Python 物件：`*args`、把 closure 傳來傳去再呼叫、`send`，以及其他種類的 `key=`：`itemgetter(1)`、有預設值的 `lambda`、從參數傳進來的函數，或 `xs.sort(key=…)` 裡用到別的 list。函數若直接回傳 `sorted(…, key=…)` 的結果，請寫出回傳型別（`-> list[str]`），否則排序會交給 Python。
 
 ## 型別從哪裡來
 

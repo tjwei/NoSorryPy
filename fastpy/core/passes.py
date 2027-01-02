@@ -824,7 +824,7 @@ def check_ranges(f):
 
 
 # change the list that is their first argument, and nothing else that a program can see
-CHANGE = {"list_grow", "pop", "extend", "list_insert", "list_del", "set_slice", "set_two", "set_part", "sort", "reverse"}
+CHANGE = {"list_grow", "pop", "extend", "list_insert", "list_del", "set_slice", "set_two", "set_part", "sort", "sort_by", "reverse"}
 FRESH = {"list_new", "list_repeat", "slice", "slice_two"}
 FLAGS = {"stale", "epoch", "given"}                  # only look at a number
 

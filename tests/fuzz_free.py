@@ -100,7 +100,7 @@ def function(r, name, known):
             return part("ws", lambda: f"s[:{at(5)}]")
         if r.random() < .3:                          # dicts with strings or lists as values
             return grouped()
-        return r.choice([f"if len(s) < 99: s += {word()}", f"if len(s) < 99: s += {word()}", f"s = ({word()} + {word()})[:80]", f"s = {word()}", "ws = s.split()", f"ws = s.split({short()})", f"ws.append({word()})", f"if len(ws) < 50: ws.append({word()})", "ws.sort()", "ws.sort(reverse=True)", "ws = sorted(ws)", "ws.reverse()",
+        return r.choice([f"ws = sorted(ws, key={r.choice(['len', 'lambda w_: w_[::-1]', 'lambda w_: (len(w_), w_)', 'lambda w_: ds.get(w_, 0)', 'lambda w_: w_.lower()'])})", "s = max(ws, key=len)", "ws.sort(key=len, reverse=True)", f"if len(s) < 99: s += {word()}", f"if len(s) < 99: s += {word()}", f"s = ({word()} + {word()})[:80]", f"s = {word()}", "ws = s.split()", f"ws = s.split({short()})", f"ws.append({word()})", f"if len(ws) < 50: ws.append({word()})", "ws.sort()", "ws.sort(reverse=True)", "ws = sorted(ws)", "ws.reverse()",
                          f"ws = ws[{at(3)}:]", f"ws[{at(3)}] = {word()}", f"ws.insert({at(3)}, {word()})", "ws = s.splitlines()", f"del ws[{at(3)}]", f"ds[{word()}] = {atom()}", f"ds[{word()}] = ds.get({word()}, 0) + 1", f"for w_ in ws: ds[w_] = ds.get(w_, 0) + 1", f"for w_ in ws: ss.add(w_)",
                          f"ss.add({word()})", f"ss.discard({word()})", f"del ds[{word()}]", "for c_ in s: y = (y * 31 + ord(c_)) % 1000003", "for c_ in s: ss.add(c_)", "for c_ in s:\n" + " " * 60 + "if c_.isalpha() or c_ == '1': y ^= 5", *(["ws = t.split()", "ws = gw[:]", "s = t", "if len(ws) < 50: ws.extend(gw)", "ws = sorted(gw)", "s = gw[0]"] if given else []),
                          *(["gw.append(s)", "gw.sort()", f"gw[0] = {word()}"] if writes else [])])
@@ -130,7 +130,10 @@ def function(r, name, known):
             return r.choice([f"ln.append(({atom()}, {n}))", f"ln[{at(2)}] = ({atom()}, {n})", "for kn_, n_ in ln: y ^= kn_ if n_ is None else n_", f"sn.add({n})", f"sn.discard({n})", f"y ^= int(({n}) in sn)", "for n_ in sn: y = (y * 31 + (7 if n_ is None else n_)) % 1000003", "y ^= len(sn)",
                              f"dn[{n}, {at(3)}] = {atom()}", f"y ^= dn.get(({n}, {at(3)}), 5)", "y ^= len(dn)", f"y ^= int(({atom()}, {n}) in ln)"])
         if tables and r.random() < .05:
-            return r.choice(["lt.sort()", "lt.sort(reverse=True)", "lt = sorted(lt)", "z_ ^= crossed(sorted(lt))", "lf = sorted(lf)", f"lf.append((u, {at(5)}, 'a'))", f"lf.append((v, x, {repr(r.choice('abc'))}))", "y ^= len(lf)"])
+            return r.choice([f"lt.sort(key=lambda t: t[1]{r.choice([' % 3', '', ' - t[0]'])})", f"lt = sorted(lt, key=lambda t: {r.choice(['(t[1], t[0])', 't[0] % 3', '-t[1]', 't', 't[1] // (x % 4)', 't[0] * y'])}, reverse={r.choice(['True', 'False'])})",
+                             f"lf = sorted(lf, key=lambda t: {r.choice(['t[2]', 't[0]', '(t[2], t[1])', 'abs(t[0]) + t[1]'])})", f"y ^= {r.choice(['min', 'max'])}(lt, key=lambda t: {r.choice(['t[1]', 't[0] % 5', '(t[1] % 3, t[0])'])})[0]",
+                             f"p.sort(key=lambda v_: v_ % 7)", f"q = sorted({r.choice(['p', 'q', 'st', '[v_ ^ x for v_ in q]'])}, key=lambda v_: {r.choice(['-v_', 'v_ % 5', '(v_ % 3, v_)', 'str(v_)', 'abs(v_ - x)', 'v_ / 3'])})",
+                             "lt.sort()", "lt.sort(reverse=True)", "lt = sorted(lt)", "z_ ^= crossed(sorted(lt))", "lf = sorted(lf)", f"lf.append((u, {at(5)}, 'a'))", f"lf.append((v, x, {repr(r.choice('abc'))}))", "y ^= len(lf)"])
         if texts and r.random() < .5:
             return write()
         k = r.random()
@@ -249,7 +252,7 @@ def function(r, name, known):
                      *(["    dl: dict[int, list[int]] = {1: [2]}", "    fd: dict[float, int] = { }"] if own else [])]
     if texts:
         was = len(body)
-        body[3:3] = [f"    s = {repr(r.choice(TEXTS)) if r.random() < .7 else "f'{a}, {b} ab'"}", "    ws: list[str] = [str(a), 'b', 'a']", "    ds: dict[str, int] = { }", "    ss: set[str] = set()", "    sr: set[str] = {'a', s, 'zz'}", "    dw: dict[str, str] = {'k': 'v'}", "    bs = b'a,b c'", "    yb: list[bytes] = [b'b', b'', bs]", "    db: dict[bytes, int] = { }", "    sb: set[bytes] = {b'a'}", "    dq: dict[tuple[int, int], str] = { }", *(["    dg: dict[str, list[int]] = {'a': [1]}"] if own else [])]
+        body[3:3] = ["    p = [0] * 4", f"    s = {repr(r.choice(TEXTS)) if r.random() < .7 else "f'{a}, {b} ab'"}", "    ws: list[str] = [str(a), 'b', 'a']", "    ds: dict[str, int] = { }", "    ss: set[str] = set()", "    sr: set[str] = {'a', s, 'zz'}", "    dw: dict[str, str] = {'k': 'v'}", "    bs = b'a,b c'", "    yb: list[bytes] = [b'b', b'', bs]", "    db: dict[bytes, int] = { }", "    sb: set[bytes] = {b'a'}", "    dq: dict[tuple[int, int], str] = { }", *(["    dg: dict[str, list[int]] = {'a': [1]}"] if own else [])]
         body[3 + len(body) - was:3 + len(body) - was] = [f"    for j0 in range({r.choice([1, 3, 20])}):", *(f"        {write()}" for _ in range(r.randrange(1, 5)))] if r.random() < .6 else []
     if given and not own:
         body[3:3] = ["    r = h[0]", *(["    n = [h[0], c.w]"] if holds else [])]

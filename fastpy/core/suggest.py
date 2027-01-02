@@ -18,7 +18,7 @@ import sys
 import tempfile
 import time
 
-from . import assume
+from . import assume, keys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GAIN = 1.1                                           # what is less faster than this is not worth a line in the program
@@ -622,7 +622,7 @@ def suggest(path, argv=(), seconds=60, only=None, budget=2.0, log=lambda x: None
 def safe(tree, name):
     """Can it be called again, just to look how long it takes?  -> None, or why not.  This is a claim like the others: it is proved that no code of Python runs"""
     from ..theorems import claims
-    p = claims.read(ast.unparse(tree))
+    p = claims.read(ast.unparse(keys.back(tree)))
     whys = [p.ask(c, name).why for c in ("no_python", "no_side_effect")]
     if all(whys):
         return f"calling it again, to measure it, might do something else too: {whys[0][0][1]}"

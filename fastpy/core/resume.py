@@ -23,6 +23,7 @@ import inspect
 import itertools
 import warnings
 
+from . import keys
 from .check import MODULE, imports
 from .ir import Const, Instr, OBJ, Temp, is_ref
 
@@ -360,7 +361,7 @@ class Resume:
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                f = compile(ast.Module([self.node], []), self.file, "exec", dont_inherit=True)
+                f = compile(keys.back(ast.Module([self.node], [])), self.file, "exec", dont_inherit=True)
             return [x for x in next(c for c in f.co_consts if hasattr(c, "co_code") and c.co_name == self.node.name).co_varnames if x in self.names]
         except (SyntaxError, ValueError, StopIteration):
             return []
@@ -369,7 +370,7 @@ class Resume:
         from . import driver
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            f = compile(self.tree(), self.file, "exec", dont_inherit=True)
+            f = compile(keys.back(self.tree()), self.file, "exec", dont_inherit=True)
         co = next(c for c in f.co_consts if hasattr(c, "co_code"))
         self.fn = type(lambda: 0)(co, self.globals, self.title())
 

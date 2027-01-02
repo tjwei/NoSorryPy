@@ -141,12 +141,13 @@ Compiled:
 - all kinds of parameters, default values, `*args`, `**kwargs`, `f(*xs, **d)`
 - generators: `yield`, `yield from`, `send`
 - nested functions, `lambda`, closures, `import` inside a function
+- `sorted`, `min`, `max` and `xs.sort` with `key=`: a `lambda` with one parameter, a function of the module, `len`, `str`, `abs` … or `d.get` is compiled where it stands
 - f-strings, and the methods of `str`, `list`, `dict`, `set`
 - `math`, `time`, `random`
 
 Left to Python, with the same answer: `async` generators and comprehensions, `except*`, t-strings, `@native` on a closure. Set `FASTPY_VERBOSE=1` to see which functions these are.
 
-Some syntax is compiled, but hardly faster than in CPython, because the values have to be Python objects: `*args`, calling closures that are passed around, `sort(key=…)`, `send`.
+Some syntax is compiled, but hardly faster than in CPython, because the values have to be Python objects: `*args`, calling closures that are passed around, `send`, and a `key=` of another kind: `itemgetter(1)`, a `lambda` with defaults, a function that is an argument, or, in `xs.sort(key=…)`, one that uses other lists. A function that returns what `sorted(…, key=…)` gives should say so (`-> list[str]`); without that the sorting is left to Python.
 
 ## Where the types come from
 

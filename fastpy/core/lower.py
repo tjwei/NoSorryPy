@@ -10,6 +10,7 @@ from contextlib import contextmanager, nullcontext
 
 from .check import apart, least, native_storage, MATH2, METHODS, MODULE, Default, Given, imports, open_, wide
 from . import rand, resume, stale
+from .keys import keyed
 from .ir import (ARRAY, LIMITS, ANY, BOOL, BYTES, CHAR, FLOAT, INT, NONE, OBJ, RT, STR, CSTR, ENT, VRT, Block, Const, Func, Instr, Loop, MATH, Temp, ELEM, ELEMS, EXC, SCALAR,
                  dict_kinds, head, is_buf, is_list, is_opt, is_ref, is_set, is_sub, is_tuple, kind, plain_list, results, show, stored)
 
@@ -4171,7 +4172,22 @@ class Lower:
     def m_list_remove(self, e, l):
         self.rt("list_del", l, self.list_find(l, self.to(e.args[0], l.ty[1]), 2))
 
+    def by_key(self, e, l, xs):
+        """Sorts the list l, which has the items of xs, by the key of the call e"""
+        g, t = e.args[0], self.ty(e.args[0])
+        r = next((self.conv(self.truth(self.expr(k.value)), INT) for k in e.keywords if k.arg == "reverse"), ZERO)
+        gen = ast.copy_location(ast.GeneratorExp(g.elt, [ast.comprehension(g.generators[0].target, xs, [], 0)]), g)
+        self.m.keep.append(gen)
+        self.rt("sort_by", l, self.gather(gen, t), r)
+
     def m_list_sort(self, e, l):
+        if keyed(e):
+            l = self.pin_ref(l)
+            src = Slot(self.local(l.ty, "src", True))
+            self.assign_new(src.name, l)
+            self.m.types[id(src)] = l.ty
+            self.m.keep.append(src)
+            return self.by_key(e, l, src)
         r = self.conv(self.truth(self.expr(e.keywords[0].value)), INT) if e.keywords else ZERO
         self.rt("sort", l, r)
 
@@ -4364,11 +4380,43 @@ class Lower:
             self.goto(end)
         return self.finish_result(r)
 
+    def best(self, e, name):
+        """min, max with a key"""
+        gen, ty = e.args[0], self.ty(e)
+        g, kt = gen.generators[0], self.ty(gen)[1]
+        r, k, x, y, some = self.local(ty, "m", True), self.local(kt, "k", True), self.local(ty, "x", True), self.local(kt, "y", True), self.local(BOOL, "some")
+        self.store(some, Const(False, BOOL))
+        outer = self.names
+
+        def bind(v):
+            self.put(x, v)
+
+        def body(cont):
+            with self.scope():
+                self.names = {**outer, g.target.id: x}
+                self.put(y, self.to(gen.elt, kt))
+                self.names = outer
+            test, better = self.block("test"), self.block("better")
+            self.cbr(self.load(some), test, better)
+            self.cur = test
+            with self.scope():
+                c = self.relation("lt" if name == "min" else "gt", self.get(y), self.get(k))
+            self.cbr(c, better, cont)
+            self.cur = better
+            self.store(some, Const(True, BOOL))
+            self.put(r, self.get(x))
+            self.put(k, self.get(y))
+        self.iterate(g.iter, bind, body)
+        self.raiseif(self.negate(self.load(some)), "ValueError", f"{name}() iterable argument is empty")
+        return self.finish_result(r)
+
     def fold(self, e, name):
         a, ty = e.args[0], self.ty(e)
         if name in ("min", "max") and self.shape_of_loop(a) is None and self.plain(self.ty(a)) == FS:
             return self.rt("fs_least", self.present(self.expr(a)), I(name == "max"))
         end = self.block("folded")
+        if keyed(e):
+            return self.best(e, name)
         if name in ("any", "all"):
             r = self.local(BOOL, "v")
             hit = self.local(BOOL, "c")
@@ -4546,6 +4594,15 @@ class Lower:
         return self.gather(e.args[0], ty) if e.args else self.new_list(ty, ZERO)
 
     def b_sorted(self, e):
+        if keyed(e):
+            out = self.gather(e.args[0].generators[0].iter, self.ty(e))
+            src = Slot(self.local(out.ty, "src", True))
+            self.assign_new(src.name, out)
+            self.m.types[id(src)] = out.ty
+            self.m.keep.append(src)
+            out = self.load(src.name)
+            self.by_key(e, out, src)
+            return self.finish_result(src.name)
         l = self.gather(e.args[0], self.ty(e))
         self.m_list_sort(e, l)
         return l

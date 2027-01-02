@@ -9,7 +9,7 @@ static void find_short(void){ for(int i=0;i<257;i++){ PyObject*o=i<256?PyUnicode
 #define HEAD(ascii) ((ascii)?sizeof(PyASCIIObject):sizeof(PyCompactUnicodeObject))
 /* a string of n characters up to max, which the caller writes (unless n is 0) */
 static PyObject*own_str(i64 n,Py_UCS4 max){ if(!n&&own_short[256]) return own_short[256]; int k=max<256?1:max<65536?2:4; size_t h=HEAD(max<128); if((u64)n>(u64)PY_SSIZE_T_MAX/16) return NULL;
-    PyObject*o=own_raw_make(h+(size_t)(n+1)*(size_t)k,h,&PyUnicode_Type); if(!o) return NULL; PyASCIIObject*a=(PyASCIIObject*)o; a->length=n; a->hash=-1; a->state.kind=(unsigned)k; a->state.compact=1; a->state.ascii=max<128; put(o,n,0); return o; }
+    PyObject*o=own_line(h+(size_t)(n+1)*(size_t)k,h,&PyUnicode_Type); if(!o) return NULL; PyASCIIObject*a=(PyASCIIObject*)o; a->length=n; a->hash=-1; a->state.kind=(unsigned)k; a->state.compact=1; a->state.ascii=max<128; put(o,n,0); return o; }
 /* characters a to b of t, to place `to` of o, which has at least that kind */
 static void own_paste(PyObject*o,i64 to,Txt t,i64 a,i64 b){ int k=PyUnicode_KIND(o); if(k==t.k) memcpy((char*)PyUnicode_DATA(o)+to*k,(const char*)t.d+a*k,(size_t)((b-a)*k)); else for(;a<b;a++) put(o,to++,at(t,a)); }
 static Py_UCS4 own_max(Txt t,i64 a,i64 b){ Py_UCS4 m=0; if(t.k==1){ const Py_UCS1*p=t.d; for(;a<b;a++) m|=p[a]; } else for(;a<b;a++) m|=at(t,a); return m; }      /* (or a little more, but of the same kind) */
@@ -51,7 +51,7 @@ static Ro n_o_repr(PyObject*o){ if(PyFloat_CheckExact(o)) return n_o_str_float(P
 static Ro n_o_str_obj(PyObject*o){ if(PyUnicode_CheckExact(o)){ own_keep(o); return (Ro){0,o}; } return n_o_repr(o); }
 /* takes over a, and writes into it if nobody else has it: there is room for more behind it, so that many short additions take no longer than one long */
 static Ro n_o_str_cat(PyObject*a,PyObject*b){ Txt x=txt(a),y=txt(b); if(!y.n) return (Ro){0,a}; if(!x.n){ own_keep(b); n_o_drop(a); return (Ro){0,b}; } i64 n=x.n+y.n; Py_UCS4 m=PyUnicode_MAX_CHAR_VALUE(a),q=PyUnicode_MAX_CHAR_VALUE(b);
-    if(OWN_COUNT(a)==1&&q<=m){ size_t h=HEAD(m<128),z=sizeof(Own)+h+(size_t)(n+1)*(size_t)x.k; Own*w=OWN(a); if(malloc_usable_size(w)<z){ Own*r=realloc(w,z+(z>>1)); if(!r) return BAD(Ro); w=r; w->prev->next=w; w->next->prev=w; a=(PyObject*)(w+1); }
+    if(OWN_COUNT(a)==1&&q<=m&&text_size(a)>LITTLE){ size_t h=HEAD(m<128),z=sizeof(Own)+h+(size_t)(n+1)*(size_t)x.k; Own*w=OWN(a); if(malloc_usable_size(w)<z){ Own*r=realloc(w,z+(z>>1)); if(!r) return BAD(Ro); w=r; w->prev->next=w; w->next->prev=w; a=(PyObject*)(w+1); }
         if(b==a) return BAD(Ro); PyASCIIObject*s=(PyASCIIObject*)a; s->length=n; s->hash=-1; own_paste(a,x.n,y,0,y.n); put(a,n,0); return (Ro){0,a}; }
     PyObject*r=own_str(n,m>q?m:q); if(!r) return BAD(Ro); own_paste(r,0,x,0,x.n); own_paste(r,x.n,y,0,y.n); n_o_drop(a); return (Ro){0,r}; }
 static i64 n_o_str_cmp(PyObject*a,PyObject*b){ Txt x=txt(a),y=txt(b); i64 n=x.n<y.n?x.n:y.n; if(a==b) return 0; if(x.k==1&&y.k==1){ int c=memcmp(x.d,y.d,(size_t)n); if(c) return c<0?-1:1; } else for(i64 i=0;i<n;i++){ Py_UCS4 p=at(x,i),q=at(y,i); if(p!=q) return p<q?-1:1; } return (x.n>y.n)-(x.n<y.n); }
@@ -206,43 +206,80 @@ static i64 n_o_set_part(PyObject*l,i64 i,i64 j,i64 g,PyObject*x,i64 a,i64 b,i64 
 static Ro n_o_slice_two(PyObject*x,i64 a,i64 b,i64 m,PyObject*y,i64 c,i64 d,i64 k){ Ro r=n_o_slice(x,a,b,1,m),s=r.e?r:n_o_slice(y,c,d,1,k); if(s.e||n_o_extend(r.v,s.v)) return BAD(Ro); n_o_drop(s.v); return r; }
 static i64 n_o_set_two(PyObject*l,i64 i,i64 j,i64 g,PyObject*x,i64 a,i64 b,i64 m,PyObject*y,i64 c,i64 d,i64 k){ Ro r=n_o_slice_two(x,a,b,m,y,c,d,k); if(r.e) return 1; i64 e=n_o_set_slice(l,i,j,1,g,r.v); n_o_drop(r.v); return e; }
 /* of numbers and strings.  (Floats: what Python does with a nan depends on how it sorts) */
-static int cmp_int(const void*,const void*);
 static int cmp_bool(const void*a,const void*b){ return *(const uint8_t*)a-*(const uint8_t*)b; }
 static int own_merge(u64*d,i64 n,int(*less)(u64,u64),int rev){ u64*t=malloc((size_t)n*8),*from=d,*to=t; if(!t) return 1;      /* keeps the order of those that are equal */
     for(i64 i=0;i<n;i+=8){ i64 e=i+8<n?i+8:n; for(i64 j=i+1;j<e;j++){ u64 x=d[j]; i64 k=j; while(k>i&&(rev?less(d[k-1],x):less(x,d[k-1]))){ d[k]=d[k-1]; k--; } d[k]=x; } }
     for(i64 w=8;w<n;w*=2){ for(i64 i=0;i<n;i+=2*w){ i64 m=i+w<n?i+w:n,e=i+2*w<n?i+2*w:n,p=i,q=m; for(i64 k=i;k<e;k++) to[k]=p<m&&(q>=e||!(rev?less(from[p],from[q]):less(from[q],from[p])))?from[p++]:from[q++]; } u64*x=from; from=to; to=x; }
     if(from!=d) memcpy(d,from,(size_t)n*8); free(t); return 0; }
 static int text_less(u64 a,u64 b){ return n_o_str_cmp((PyObject*)a,(PyObject*)b)<0; }
-static int float_less(u64 a,u64 b){ f64 x,y; memcpy(&x,&a,8); memcpy(&y,&b,8); return x<y; }
 /* Tuples of numbers and strings: the first items that differ count.  own_odd: only Python knows (a nan, a number against a string, an int that is too large) */
 static THREAD int own_odd;
 static int own_order(PyObject*a,PyObject*b){ if(PyUnicode_CheckExact(a)&&PyUnicode_CheckExact(b)) return (int)n_o_str_cmp(a,b);
     if(PyBytes_CheckExact(a)&&PyBytes_CheckExact(b)){ i64 c=n_bytes_cmp(a,b); return (c>0)-(c<0); }
-    if(PyLong_Check(a)&&PyLong_Check(b)){ Ri x=PyBool_Check(a)?(Ri){0,a==Py_True}:n_o_unbox_int(a),y=PyBool_Check(b)?(Ri){0,b==Py_True}:n_o_unbox_int(b); if(x.e||y.e) own_odd=1; return (x.v>y.v)-(x.v<y.v); }
+    if((PyLong_CheckExact(a)||PyBool_Check(a))&&(PyLong_CheckExact(b)||PyBool_Check(b))){ Ri x=PyBool_Check(a)?(Ri){0,a==Py_True}:n_o_unbox_int(a),y=PyBool_Check(b)?(Ri){0,b==Py_True}:n_o_unbox_int(b); if(x.e||y.e) own_odd=1; return (x.v>y.v)-(x.v<y.v); }
     if(PyFloat_CheckExact(a)&&PyFloat_CheckExact(b)){ f64 x=PyFloat_AS_DOUBLE(a),y=PyFloat_AS_DOUBLE(b); if(x!=x||y!=y) own_odd=1; return (x>y)-(x<y); }
     if(PyTuple_CheckExact(a)&&PyTuple_CheckExact(b)){ i64 n=Py_SIZE(a),m=Py_SIZE(b); for(i64 i=0;i<n&&i<m;i++){ int c=own_order(PyTuple_GET_ITEM(a,i),PyTuple_GET_ITEM(b,i)); if(c||own_odd) return c; } return (n>m)-(n<m); }
     own_odd=1; return 0; }
+/* Sorts n pairs by the number in front, keeping the order of those that are equal: one byte after the other, and only those that are not the same everywhere.  t: room for n more.  -> where they are, d or t */
+typedef struct { u64 k,x; } Pair;
+static Pair*own_pairs(Pair*d,Pair*t,i64 n){ u64 any=0,first=n?d[0].k:0; for(i64 i=1;i<n;i++) any|=d[i].k^first; if(!any) return d;
+    if(n<96){ for(i64 j=1;j<n;j++){ Pair x=d[j]; i64 k=j; while(k>0&&x.k<d[k-1].k){ d[k]=d[k-1]; k--; } d[k]=x; } return d; }
+    for(int b=0;b<64;b+=8) if(any>>b&255){ i64 at[256]={0},sum=0; for(i64 i=0;i<n;i++) at[d[i].k>>b&255]++; for(int i=0;i<256;i++){ i64 c=at[i]; at[i]=sum; sum+=c; } for(i64 i=0;i<n;i++) t[at[d[i].k>>b&255]++]=d[i]; Pair*x=d; d=t; t=x; }
+    return d; }
+/* The same for n numbers alone.  -> 1: no memory */
+static int own_numbers(u64*d,i64 n){ u64 any=0,first=n?d[0]:0; for(i64 i=1;i<n;i++) any|=d[i]^first; if(!any) return 0; if(n<64){ for(i64 j=1;j<n;j++){ u64 x=d[j]; i64 k=j; while(k>0&&x<d[k-1]){ d[k]=d[k-1]; k--; } d[k]=x; } return 0; }
+    u64*t=malloc((size_t)n*8),*all=t,*to=d; if(!t) return 1; for(int b=0;b<64;b+=8) if(any>>b&255){ i64 at[256]={0},sum=0; for(i64 i=0;i<n;i++) at[d[i]>>b&255]++; for(int i=0;i<256;i++){ i64 c=at[i]; at[i]=sum; sum+=c; } for(i64 i=0;i<n;i++) t[at[d[i]>>b&255]++]=d[i]; u64*x=d; d=t; t=x; }
+    if(d!=to) memcpy(to,d,(size_t)n*8); free(all); return 0; }
+static int own_ints(i64*d,i64 n){ for(i64 i=0;i<n;i++) d[i]^=INT64_MIN; int e=own_numbers((u64*)d,n); for(i64 i=0;i<n;i++) d[i]^=INT64_MIN; return e; }
+/* rev: from the largest to the smallest.  0.0 and -0.0 are equal and stay in their order, so they are put back.  -> 1: there is a nan, or no memory; nothing was changed */
+static int own_floats(f64*p,i64 n,int rev){ i64 z=0; int up=1,down=1; for(i64 i=0;i<n;i++){ if(p[i]!=p[i]) return 1; z+=p[i]==0; if(i){ up&=p[i-1]<=p[i]; down&=p[i-1]>=p[i]; } } if(rev?down:up) return 0;
+    uint8_t*neg=z?malloc((size_t)z):NULL; if(z){ if(!neg) return 1; i64 k=0; for(i64 i=0;i<n;i++) if(p[i]==0) neg[k++]=(uint8_t)(signbit(p[i])!=0); }
+    u64*d=(u64*)p; for(i64 i=0;i<n;i++){ u64 u=d[i]; if(p[i]==0) u&=~(1ull<<63); u=u>>63?~u:u|1ull<<63; d[i]=(rev?~u:u); }
+    int e=own_numbers(d,n); for(i64 i=0;i<n;i++){ u64 u=rev?~d[i]:d[i]; d[i]=u>>63?u&~(1ull<<63):~u; } if(z){ i64 k=0; for(i64 i=0;i<n;i++) if(p[i]==0&&neg[k++]) p[i]=-0.0; free(neg); } return e; }
 /* A list where that is asked often: next to each object a number that is in the same order as the objects are, except that it may be the same for different ones.  (A tuple: its first item) */
 typedef struct { u64 k; PyObject*o; } Keyed;
-static int own_keyed_kind(PyObject*o){ return PyLong_Check(o)?1:PyFloat_CheckExact(o)?2:PyBytes_CheckExact(o)?3:PyUnicode_CheckExact(o)&&PyUnicode_KIND(o)==1?4:0; }
+INL int own_int(PyObject*o){ return PyLong_CheckExact(o)||PyBool_Check(o); }      /* (another class can compare as it likes) */
+static int own_keyed_kind(PyObject*o){ return own_int(o)?1:PyFloat_CheckExact(o)?2:PyBytes_CheckExact(o)?3:PyUnicode_CheckExact(o)&&PyUnicode_KIND(o)==1?4:0; }
 static int own_keyed_key(PyObject*o,int kind,u64*k){ if(kind==1){ Ri v=PyBool_Check(o)?(Ri){0,o==Py_True}:n_o_unbox_int(o); *k=(u64)v.v^1ull<<63; return v.e!=0; } if(kind==2){ f64 v=PyFloat_AS_DOUBLE(o)+0.0; if(v!=v) return 1; u64 u; memcpy(&u,&v,8); *k=u>>63?~u:u|1ull<<63; return 0; }
     const unsigned char*p=kind==3?(const unsigned char*)PyBytes_AS_STRING(o):PyUnicode_DATA(o); i64 n=kind==3?PyBytes_GET_SIZE(o):PyUnicode_GET_LENGTH(o); u64 u=0; if(n>=8){ memcpy(&u,p,8); u=__builtin_bswap64(u); } else for(i64 i=0;i<n;i++) u|=(u64)p[i]<<(56-8*i); *k=u; return 0; }
-INL int keyed_less(Keyed*a,Keyed*b){ return a->k!=b->k?a->k<b->k:own_order(a->o,b->o)<0; }
-/* -> 0: done; 1: this is not such a list */
+/* -> 0: done; 1: this is not such a list, and is as it was */
+static int tuple_less(u64,u64);
 static int own_keyed(PyObject**p,i64 n,int rev){ int tuple=PyTuple_CheckExact(p[0]); if(n>PY_SSIZE_T_MAX/64||(tuple&&!Py_SIZE(p[0]))) return 1; int kind=own_keyed_kind(tuple?PyTuple_GET_ITEM(p[0],0):p[0]); if(!kind) return 1; Keyed*d=malloc((size_t)n*2*sizeof*d),*t=d+n,*all=d; if(!d) return 1;
     int up=1,down=1; for(i64 i=0;i<n;i++){ PyObject*o=p[i]; if(tuple){ if(!PyTuple_CheckExact(o)||!Py_SIZE(o)) goto no; o=PyTuple_GET_ITEM(o,0); } if(own_keyed_kind(o)!=kind||own_keyed_key(o,kind,&d[i].k)) goto no; d[i].o=p[i]; if(i&&(up|down)){ if(d[i].k>d[i-1].k) down=0; else if(d[i].k<d[i-1].k) up=0; else up=down=0; } }
     if(up|down){ if(up==rev) for(i64 i=0,j=n-1;i<j;i++,j--){ PyObject*x=p[i]; p[i]=p[j]; p[j]=x; } free(all); return 0; }
-#define BEFORE(a,b) (rev?keyed_less(b,a):keyed_less(a,b))
-    for(i64 i=0;i<n;i+=8){ i64 e=i+8<n?i+8:n; for(i64 j=i+1;j<e;j++){ Keyed x=d[j]; i64 k=j; while(k>i&&BEFORE(&x,&d[k-1])){ d[k]=d[k-1]; k--; } d[k]=x; } }
-    for(i64 w=8;w<n;w*=2){ for(i64 i=0;i<n;i+=2*w){ i64 m=i+w<n?i+w:n,e=i+2*w<n?i+2*w:n,a=i,b=m,k=i; while(a<m&&b<e) t[k++]=BEFORE(&d[b],&d[a])?d[b++]:d[a++]; if(a<m) memcpy(t+k,d+a,(size_t)(m-a)*sizeof*d); else if(b<e) memcpy(t+k,d+b,(size_t)(e-b)*sizeof*d); } Keyed*x=d; d=t; t=x; }
-#undef BEFORE
-    if(!own_odd) for(i64 i=0;i<n;i++) p[i]=d[i].o; free(all); return 0;
+    if(rev) for(i64 i=0;i<n;i++) d[i].k=~d[i].k; d=(Keyed*)own_pairs((Pair*)d,(Pair*)t,n);
+    PyObject**was=NULL; if(tuple||kind>2){ int ties=0; for(i64 i=1;i<n&&!ties;i++) ties=d[i].k==d[i-1].k; if(ties){ was=malloc((size_t)n*8); if(!was) goto no; memcpy(was,p,(size_t)n*8); } }
+    for(i64 i=0;i<n;i++) p[i]=d[i].o;
+    if(was){ for(i64 i=0,j;i<n&&!own_odd;i=j){ for(j=i+1;j<n&&d[j].k==d[i].k;j++); if(j-i>1&&own_merge((u64*)p+i,j-i,tuple_less,rev)) own_odd=1; } if(own_odd) memcpy(p,was,(size_t)n*8); free(was); if(own_odd) goto no; }
+    free(all); return 0;
 no: free(all); return 1; }
+static int own_listed(PyObject**p,i64 n,int rev){ own_odd=0; int e=own_keyed(p,n,rev); own_odd=0; return !e; }
 static int tuple_less(u64 a,u64 b){ return own_order((PyObject*)a,(PyObject*)b)<0; }
 static i64 n_o_sort(PyObject*l,i64 rev){ i64 n=Py_SIZE(l); void*d=*own_data(l); if(n<2) return 0;
-    if(own_plain(l)){ PyObject**p=d; own_odd=0; if(!own_keyed(p,n,rev!=0)) return own_odd; if(PyTuple_CheckExact(p[0])||PyBytes_CheckExact(p[0])){ own_odd=0; return own_merge(d,n,tuple_less,rev!=0)||own_odd; } for(i64 i=0;i<n;i++) if(!PyUnicode_CheckExact(p[i])) return 1; return own_merge(d,n,text_less,rev!=0); }
-    char k=((NList*)l)->dt; if(k=='d'){ f64*p=d; for(i64 i=0;i<n;i++) if(p[i]!=p[i]) return 1; return own_merge(d,n,float_less,rev!=0); }      /* (0.0 and -0.0 are equal: their order stays) */
-    if(k=='i'){ i64*p=d,u=1,v=1; for(i64 i=1;i<n&&(u|v);i++){ u&=p[i-1]<=p[i]; v&=p[i-1]>=p[i]; } if(u&&!rev||v&&rev) return 0; if(u||v){ own_reverse(l); return 0; } qsort(d,(size_t)n,8,cmp_int); } else qsort(d,(size_t)n,1,cmp_bool); if(rev) own_reverse(l); return 0; }
+    if(own_plain(l)){ PyObject**p=d; own_odd=0; if(!own_keyed(p,n,rev!=0)) return 0; if(PyTuple_CheckExact(p[0])||PyBytes_CheckExact(p[0])){ own_odd=0; return own_merge(d,n,tuple_less,rev!=0)||own_odd; } for(i64 i=0;i<n;i++) if(!PyUnicode_CheckExact(p[i])) return 1; return own_merge(d,n,text_less,rev!=0); }
+    char k=((NList*)l)->dt; if(k=='d') return own_floats(d,n,rev!=0);
+    if(k=='i'){ i64*p=d,u=1,v=1; for(i64 i=1;i<n&&(u|v);i++){ u&=p[i-1]<=p[i]; v&=p[i-1]>=p[i]; } if(u&&!rev||v&&rev) return 0; if(u||v){ own_reverse(l); return 0; } if(own_ints(p,n)) return 1; } else qsort(d,(size_t)n,1,cmp_bool); if(rev) own_reverse(l); return 0; }
+/* Sorts l in the order of ks, the keys of its items.  -> 1: only Python knows (a nan, keys of different kinds, ints that are too large); nothing was changed then */
+typedef struct { u64 k; i64 at; } By;
+static int own_by(PyObject*l,PyObject*ks,int rev){ i64 n=Py_SIZE(l); if(n!=Py_SIZE(ks)||n>PY_SSIZE_T_MAX/64) return 1; if(n<2) return 0; int plain=own_plain(ks),kind=0,tuple=0,sure=!plain; void*kd=*own_data(ks); PyObject**p=kd; char dt=plain?'O':((NList*)ks)->dt;
+    if(plain){ tuple=PyTuple_CheckExact(p[0]); if(tuple&&!Py_SIZE(p[0])) return 1; kind=own_keyed_kind(tuple?PyTuple_GET_ITEM(p[0],0):p[0]); if(!kind) return 1; sure=!tuple&&kind<3; }
+    By*all=malloc((size_t)n*2*sizeof*all),*d=all,*t=d+n; if(!d) return 1; own_odd=0; int up=1,down=1;
+    for(i64 i=0;i<n;i++){ u64 k; if(dt=='i') k=(u64)((i64*)kd)[i]^1ull<<63; else if(dt=='?') k=((uint8_t*)kd)[i]; else if(dt=='d'){ f64 v=((f64*)kd)[i]+0.0; if(v!=v) goto no; u64 u; memcpy(&u,&v,8); k=u>>63?~u:u|1ull<<63; }
+        else { PyObject*o=p[i]; if(tuple){ if(!PyTuple_CheckExact(o)||!Py_SIZE(o)) goto no; o=PyTuple_GET_ITEM(o,0); } if(own_keyed_kind(o)!=kind||own_keyed_key(o,kind,&k)) goto no; }
+        d[i]=(By){k,i}; if(i){ up&=sure?k>=d[i-1].k:k>d[i-1].k; down&=sure?k<=d[i-1].k:k<d[i-1].k; } }
+    if(rev?down:up){ free(all); return 0; }
+    if(rev) for(i64 i=0;i<n;i++) d[i].k=~d[i].k; { Pair*q=own_pairs((Pair*)d,(Pair*)t,n); if(q!=(Pair*)d){ t=d; d=(By*)q; } }
+    if(!sure) for(i64 i=0,j;i<n;i=j){ for(j=i+1;j<n&&d[j].k==d[i].k;j++); i64 m=j-i; if(m<2) continue; By*q=d+i,*r=t+i;      /* the same number in front: the keys themselves */
+#define BEFORE(a,b) (own_order(p[rev?(b).at:(a).at],p[rev?(a).at:(b).at])<0)
+        for(i64 a=0;a<m;a+=8){ i64 e=a+8<m?a+8:m; for(i64 c=a+1;c<e;c++){ By x=q[c]; i64 k=c; while(k>a&&BEFORE(x,q[k-1])){ q[k]=q[k-1]; k--; } q[k]=x; } }
+        for(i64 w=8;w<m;w*=2){ for(i64 a0=0;a0<m;a0+=2*w){ i64 mid=a0+w<m?a0+w:m,e=a0+2*w<m?a0+2*w:m,a=a0,b=mid; for(i64 k=a0;k<e;k++) r[k]=a<mid&&(b>=e||!BEFORE(q[b],q[a]))?q[a++]:q[b++]; } By*x=q; q=r; r=x; }
+#undef BEFORE
+        if(q!=d+i) memcpy(d+i,q,(size_t)m*sizeof*d); if(own_odd) goto no; }
+    if(own_odd) goto no;
+    { char*v=*own_data(l); if(own_size(l)==8){ u64*to=(u64*)t; for(i64 i=0;i<n;i++) to[i]=((u64*)v)[d[i].at]; memcpy(v,to,(size_t)n*8); } else { char*to=(char*)t; for(i64 i=0;i<n;i++) to[i]=v[d[i].at]; memcpy(v,to,(size_t)n); } }
+    free(all); return 0;
+no: free(all); own_odd=0; return 1; }
+static i64 n_o_sort_by(PyObject*l,PyObject*ks,i64 rev){ return own_by(l,ks,rev!=0); }
 static Ro n_o_to_list(PyObject*o,i64 kind){ return own_list(o)&&kind==(own_plain(o)?'O':((NList*)o)->dt)?n_o_slice(o,0,0,1,0):BAD(Ro); }
 static i64 n_o_list_del(PyObject*l,i64 i){ i64 n=Py_SIZE(l),z=own_size(l); char*d=*own_data(l); PyObject*old=own_plain(l)?((PyObject**)d)[i]:NULL; memmove(d+i*z,d+(i+1)*z,(size_t)((n-1-i)*z)); ((PyVarObject*)l)->ob_size=n-1; n_o_drop(old); return 0; }
 static Ri n_o_list_insert(PyObject*l,i64 i){ i64 n=Py_SIZE(l),z=own_size(l); if(i<0){ i+=n; if(i<0) i=0; } if(i>n) i=n; if(n==*own_cap(l)&&n_o_list_grow(l)) return BAD(Ri); char*d=*own_data(l); memmove(d+(i+1)*z,d+i*z,(size_t)((n-i)*z)); ((PyVarObject*)l)->ob_size=n+1; return (Ri){0,i}; }

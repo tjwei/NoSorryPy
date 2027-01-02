@@ -31,6 +31,11 @@ static __attribute__((noinline)) int cell_more(size_t z){ i64 n=cell_many?cell_m
 static inline PyObject*own_cell(size_t z,PyTypeObject*t){ size_t k=(z+CELL-1)/CELL; if(UNLIKELY(k>CELLS)) return own_make(z,t); PyObject*o=(PyObject*)cells.spare[k]; z=k*CELL;
     if(LIKELY(o!=NULL)) cells.spare[k]=*(void***)o; else { if(UNLIKELY((size_t)(cells.end-cells.at)<z)&&cell_more(z)) return NULL; o=(PyObject*)cells.at; cells.at+=z; } for(size_t i=0;i<z;i+=CELL) memset((char*)o+i,0,CELL); OWN_COUNT(o)=1; o->ob_type=t; return o; }
 static inline int cell_free(PyObject*o,size_t z){ size_t k=(z+CELL-1)/CELL; if(UNLIKELY(k>CELLS)) return 0; *(void***)o=cells.spare[k]; cells.spare[k]=(void**)o; cells.any=1; return 1; }
+/* Short strings and bytes as well: those of up to LITTLE bytes, and how long one is tells which it is.  (z: with the head h and the 0 at the end) */
+enum { LITTLE=128 };
+static inline PyObject*own_line(size_t z,size_t h,PyTypeObject*t){ return z<=LITTLE?own_cell(z,t):own_raw_make(z,h,t); }
+static inline size_t text_size(PyObject*o){ return (PyUnicode_IS_ASCII(o)?sizeof(PyASCIIObject):sizeof(PyCompactUnicodeObject))+(size_t)(PyUnicode_GET_LENGTH(o)+1)*(size_t)PyUnicode_KIND(o); }
+static inline size_t line_size(PyObject*o){ return PyUnicode_Check(o)?text_size(o):offsetof(PyBytesObject,ob_sval)+(size_t)PyBytes_GET_SIZE(o)+1; }
 static void pieces_end(Piece**at){ while(*at){ Piece*p=*at; *at=p->next; free(p); } }
 static THREAD struct Mark*own_mark;
 static void cell_end_all(void){ pieces_end(&cell_pieces); pieces_end(&cell_kept); if(cells.any) memset(cells.spare,0,sizeof cells.spare); cells.any=0; cells.at=cells.end=NULL; cell_many=0; own_mark=NULL; }
@@ -59,7 +64,7 @@ static inline int fs_mask(PyObject*o,u64*m){ u64 f=(u64)PSET(o)->finger; if(IS_L
 static i64 n_fs_len(PyObject*o); static Rb n_fs_cmp(PyObject*a,PyObject*b,i64 op); static Ri n_fs_least(PyObject*o,i64 max);
 enum { LIST, TUPLE, LEAF, TEXT, BYTE, SET, DICT, THING, LATER, OTHER };  /* LEAF: a number in an object */
 static int own_kind(PyObject*o){ PyTypeObject*t=Py_TYPE(o); return t==&PyUnicode_Type?TEXT:t==&PyBytes_Type?BYTE:own_list(o)?LIST:t==&PyTuple_Type?TUPLE:t==&PyLong_Type||t==&PyFloat_Type||t==&PyBool_Type?LEAF:t==&PySet_Type||t==&PyFrozenSet_Type?SET:t==&Later?LATER:Py_TYPE(t)==RT->structmeta?THING:own_dict(t)?DICT:OTHER; }
-static void own_free(PyObject*o){ int k=own_kind(o); if(k==THING&&cell_free(o,(size_t)Py_TYPE(o)->tp_basicsize)) return; if(k==TUPLE&&cell_free(o,sizeof(PyTupleObject)+(size_t)Py_SIZE(o)*sizeof(PyObject*))) return; if(k==LEAF){ own_num_free(o); return; } Own*w=OWN(o); if(k==LIST) free(*own_data(o)); else if(k==DICT){ free(((NDict*)o)->idx); free(((NDict*)o)->ent); } else if(k==SET&&((PySetObject*)o)->table!=((PySetObject*)o)->smalltable) free(((PySetObject*)o)->table); w->prev->next=w->next; w->next->prev=w->prev; own_now--; free(w); }
+static void own_free(PyObject*o){ int k=own_kind(o); if(k==THING&&cell_free(o,(size_t)Py_TYPE(o)->tp_basicsize)) return; if(k==TUPLE&&cell_free(o,sizeof(PyTupleObject)+(size_t)Py_SIZE(o)*sizeof(PyObject*))) return; if(k==LEAF){ own_num_free(o); return; } if(k==TEXT||k==BYTE){ size_t z=line_size(o); if(z<=LITTLE&&cell_free(o,z)) return; } Own*w=OWN(o); if(k==LIST) free(*own_data(o)); else if(k==DICT){ free(((NDict*)o)->idx); free(((NDict*)o)->ent); } else if(k==SET&&((PySetObject*)o)->table!=((PySetObject*)o)->smalltable) free(((PySetObject*)o)->table); w->prev->next=w->next; w->next->prev=w->prev; own_now--; free(w); }
 /* Copies of what the call is given (theorems/library/threads.lean, copied): made while this thread has the GIL, and only read.  What was one object is one object again. */
 typedef struct Raw { struct Raw*next; i64 pad[7]; } Raw;
 static THREAD Raw*own_raw; static THREAD struct { PyObject**at; i64 n,cap,cost,site; PyTypeObject*known; } own_memo;

@@ -38,7 +38,7 @@ _rt = _b.base()
 _rt.arrays()
 
 from . import compiler as C  # noqa: E402
-from .core import buffers, units  # noqa: E402
+from .core import buffers, keys, units  # noqa: E402
 from .core.driver import GOALS, goals  # noqa: E402
 C._rt = _rt
 
@@ -456,6 +456,9 @@ class Unit:
         else:
             _rt.set_entry(info.jf, 0, 0)
             self.entries.pop(info.jf, None)
+        for i in self.fns.values():                      # as it was written: this compiler knows nothing of keys.py
+            if i.node is not None:
+                i.node = keys.back(i.node)
         src, consts, entries = C.compile_unit(self, [jf for jf in self.fns if jf not in self.core] if everything else [info.jf])
         stats["frontend_s"] += time.perf_counter() - t
         name = "u" + hashlib.sha256(src.encode()).hexdigest()[:12]

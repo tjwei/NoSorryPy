@@ -84,7 +84,7 @@ out, r, _ = propose(src2, exact=True)
 expect("exact, from the middle", r["compiled"] == ["f"] and run(out) == run(src2))
 
 # nothing compiled: no marks are left
-src2 = "def f(xs, k):\n    for i in range(len(xs)):\n        xs[i] = xs[i] * k\n    xs.sort(key=lambda x: -x)\nxs = [1, 2]\nf(xs, 2**40)\nf(xs, 2**40)\nprint(xs)\n"
+src2 = "def f(xs, k):\n    for i in range(len(xs)):\n        xs[i] = xs[i] * k\n    xs.sort(key=lambda x, k=1: -x)\nxs = [1, 2]\nf(xs, 2**40)\nf(xs, 2**40)\nprint(xs)\n"
 out, r, _ = propose(src2, exact=True)
 expect("nothing exact", r["compiled"] == [] and run(out) == run(src2))
 expect("no marks", "@native" not in out)

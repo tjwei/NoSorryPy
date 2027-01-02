@@ -11,6 +11,7 @@ import copy
 import re
 import sys
 
+from . import keys
 from .check import BYTES_METHODS, EXTERN, MATH2, STR_METHODS, Maps, always, ends, list_in_all_but_name, named, stores
 from .ir import ARRAY, ELEM, NONE
 
@@ -799,6 +800,9 @@ class Infer:
             return {"None"}
         if n == "abs":
             return {"int" if x == "bool" else x for x in args[0]}
+        if keys.keyed(e):
+            g = e.args[0].generators[0]
+            it = [self.items(g.iter, self.ev(g.iter))]
         if n in ("min", "max"):
             return set().union(*it, *kw.values() if "default" in kw else ())
         if n == "sum":
@@ -1252,6 +1256,7 @@ class Untyped(ast.NodeTransformer):
 
 def parsed(src):
     t = ast.parse(src)
+    keys.simplify(t)
     return Maps(named(t), {n.name for n in t.body if isinstance(n, ast.FunctionDef)}).visit(t)
 
 

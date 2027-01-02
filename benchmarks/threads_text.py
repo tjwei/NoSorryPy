@@ -55,9 +55,25 @@ def near(n: int, seed: int) -> list[tuple[float, int]]:
     return xs[:20]
 
 
+@native
+def report(text: str, rounds: int) -> list[tuple[str, int]]:
+    """The 20 words that are there most often, those that are there as often in the order of the alphabet; once per round, each time without the first one of the last time"""
+    top: list[tuple[str, int]] = []
+    out: set[str] = set()
+    for _ in range(rounds):
+        counts: dict[str, int] = {}
+        for w in text.split():
+            if w not in out:
+                counts[w] = counts.get(w, 0) + 1
+        top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:20]
+        out.add(max(counts, key=lambda w: (counts[w], w)))
+    return top
+
+
+words = " ".join(f"w{i * i % 9973}" for i in range(60000))
 log = b"\n".join(b"GET /page/%d 200 %d" % (i * i % 997, i) for i in range(20000))
 blob = bytes(range(256)) * 400
-JOBS = {"parse": lambda: parse(log, 8), "table": lambda: table(150000), "crc": lambda: crc(blob, 3), "near": lambda: near(200000, 7)}
+JOBS = {"parse": lambda: parse(log, 8), "table": lambda: table(150000), "crc": lambda: crc(blob, 3), "near": lambda: near(200000, 7), "report": lambda: report(words, 4)}
 if __name__ == "__main__":
     for name, job in JOBS.items():
         job(); job()

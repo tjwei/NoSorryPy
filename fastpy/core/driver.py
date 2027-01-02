@@ -8,7 +8,7 @@ import os
 import sys
 import types
 
-from . import apart, assume, bare, borrow, empty, exact, frames, free, fuse, generators, hand, ir, once, parallel, passes, push, region, resume, stack, twin
+from . import apart, assume, bare, borrow, empty, exact, frames, free, fuse, generators, hand, ir, keys, once, parallel, passes, push, region, resume, stack, twin
 from .check import MODULE, Diag, Module, Sig
 from .lower import Entry, Lower
 from ..theorems import rules as theorems
@@ -115,6 +115,7 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
         source = tree = goals(ast.parse(src, file)) if isinstance(src, str) else src
     except SyntaxError as e:
         return None, [Diag("syntax", e.lineno or 1, (e.offset or 1) - 1, e.msg, file=file)], None
+    keys.simplify(tree)
     if kw.get("exact") and not meaning:
         from . import inner
         tree = inner.transform(tree, file, kw.get("chosen"), kw.get("values"), methods)
@@ -127,12 +128,22 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
     m.table, m.keep = {}, []                         # objects the code refers to; syntax nodes made by the lowering
 
     def failed(names=None):
+        nonlocal tree
         """Once more, with numbers of any size, or objects only, in the functions that did not work (see Checker.big): what is slow there is better than nothing"""
         boxed = m.boxed
         if m.exact and not meaning and isinstance(boxed, dict):
             fns = {n: k for n, k in assume.functions(tree) if n in m.funcs}
             where = lambda ds: {n for d in ds if d.severity == "error" for n, k in fns.items() if k.lineno <= d.line <= k.end_lineno}
             names = names if names is not None else where(m.diags)
+            whole = {**dict(assume.functions(source)), **{n: x[0] for n, x in (methods or {}).items()}}
+            undone = [whole[n] for n in names if n in whole and keys.undo(source, whole[n])]
+            if undone:                               # with a key that is a function of Python, as it was written
+                r = build(source, file, optimize, meaning, methods, chosen_fns, **{**kw, "boxed": dict(boxed)})
+                if r[0] is not None:
+                    return r
+                for d in undone:
+                    keys.redo(source, d)
+                tree = inner.transform(source, file, kw.get("chosen"), kw.get("values"), methods)
             again = {n: 1 if d == 0 and n in bad_ints else 2 for n in names if (d := boxed.get(n, 0)) < 2}
             if again:
                 boxed.update(again)

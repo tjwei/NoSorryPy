@@ -4,7 +4,7 @@ INL Txt ytxt(PyObject*o){ return (Txt){PyBytes_AS_STRING(o),PyBytes_GET_SIZE(o),
 static PyObject*own_byte[257];                        /* b"\0" ... b"\xff" and b"" of Python: never counted nor freed, and with their hash */
 static void find_bytes(void){ for(int i=0;i<257;i++){ char c=(char)i; PyObject*o=PyBytes_FromStringAndSize(&c,i<256); if(o&&PyUnstable_IsImmortal(o)&&PyObject_Hash(o)!=-1) own_byte[i]=o; PyErr_Clear(); } }
 /* n bytes, which the caller writes (unless n is 0) */
-static PyObject*own_bytes(i64 n){ if(!n&&own_byte[256]) return own_byte[256]; if((u64)n>(u64)PY_SSIZE_T_MAX/16) return NULL; size_t h=offsetof(PyBytesObject,ob_sval); PyObject*o=own_raw_make(h+(size_t)n+1,h,&PyBytes_Type); if(!o) return NULL;
+static PyObject*own_bytes(i64 n){ if(!n&&own_byte[256]) return own_byte[256]; if((u64)n>(u64)PY_SSIZE_T_MAX/16) return NULL; size_t h=offsetof(PyBytesObject,ob_sval); PyObject*o=own_line(h+(size_t)n+1,h,&PyBytes_Type); if(!o) return NULL;
     ((PyVarObject*)o)->ob_size=n; ((PyBytesObject*)o)->ob_shash=-1; PyBytes_AS_STRING(o)[n]=0; return o; }
 static PyObject*own_bytes_of(const void*s,i64 n){ if(n==1&&own_byte[*(const Py_UCS1*)s]) return own_byte[*(const Py_UCS1*)s]; PyObject*r=own_bytes(n); if(r&&n) memcpy(PyBytes_AS_STRING(r),s,(size_t)n); return r; }
 static PyObject*own_bytes_copy(PyObject*o){ PyObject*c=own_bytes_of(PyBytes_AS_STRING(o),PyBytes_GET_SIZE(o)); if(c&&OWN_COUNT(c)>=0) ((PyBytesObject*)c)->ob_shash=((PyBytesObject*)o)->ob_shash; return c; }

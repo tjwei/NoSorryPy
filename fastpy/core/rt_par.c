@@ -135,7 +135,7 @@ static PyObject*gil_make(PyObject*o){ for(int i=0;i<own_tops;i++) if(own_top[i].
 static Ro n_gil_give(i64 k,i64 since,PyObject*o){ k&=GIL_SITES-1; i64 t=par_now()-since; if(!solo) PyEval_RestoreThread(gil_state); gil_done=1; gil_note(k,t); stack_here(); PyObject*r=NULL;
     i64 at=par_now(); own_forget(); int n=0,all=gil_nputs; gil_nputs=0; while(n<all&&(r=gil_make(gil_puts[n]))) gil_puts[n++]=r;
     r=n==all?gil_make(o):NULL; if(!r) while(n) Py_DECREF(gil_puts[--n]); own_end(); if(!r) PyErr_Clear(); if(solo) solo_over(k);
-    if(!gil_always&&5*(par_now()-at)>t) gil_rarely(k); else if(gil_fails[k]) gil_fails[k]--;      /* (most of the work is to make the objects, for which the threads wait for each other: then it had better keep the GIL) */
+    if(!gil_always&&!solo&&5*(par_now()-at)>t) gil_rarely(k); else if(gil_fails[k]) gil_fails[k]--;      /* (most of the work is to make the objects, for which the threads wait for each other: then it had better keep the GIL) */
     return (Ro){!r,r}; }
 static void c_gil_kept(i64 k){ int own=k>=SOLO; k&=GIL_SITES-1; if(gil_done){ gil_done=0; gil_again++; gil_rarely(k); } if(gil_since){ i64 t=par_now()-gil_since; gil_note(k,t); if(own) time_note(&plain_ns[k],t); } }
 static PyObject*gil_count(PyObject*_,PyObject*a){ return PyLong_FromLongLong(gil_runs); }

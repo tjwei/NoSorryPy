@@ -97,6 +97,13 @@ These came up in discussion, and everything else follows from them.
 - Found by random programs, in what had been published: a function with more than 8 lists, strings or objects as arguments that gave back the ninth gave an equal one, not the same.
 - Found while writing a test: `@native` raised an error if a name in the function was that of a NumPy array of the module. Fixed.
 
+## 2027-01-02: sorting with a key
+
+- `sorted`, `min`, `max` and `xs.sort` with `key=` are compiled where they stand, instead of calling a function of Python for each item: 20 thousand words by length 1.04 -> 0.10 ms, pairs by their second item 1.87 -> 0.14 ms. The syntax tree says `sorted(E for x in xs)` with a mark, so that every analysis that knows generators knows this too, the proof of thread safety among them.
+- Most of the time then was in the sorting itself, in branches that no processor can foresee. Radix sort instead: also 20 thousand ints without a key, 1.48 -> 0.32 ms.
+- Where the function cannot be compiled like that, it is written back as it was and tried again, so that it is never worse than before.
+- Slower than CPython: `max(d, key=d.get)` for a `d` from outside, 0.41 -> 0.67 ms. The dict is copied into a table of ours at each call, which one pass does not pay back.
+
 ## Lessons
 
 Most of these cost a day or a wrong claim:

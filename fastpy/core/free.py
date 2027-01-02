@@ -11,10 +11,11 @@ import zlib
 from .ir import BOOL, INT, NONE, OBJ, Block, Const, Func, Instr, head, is_buf, is_ref
 from .parallel import Quiet
 
+TEXTS = {"o_str_int", "o_str_float", "o_str_cat", "o_slice", "o_format", "o_binop", "o_sort", "o_sort_by", "o_str_obj"}      # those that make strings, and sorting
 SITES, SOLO = 4096, 1 << 20                                         # (rt_par.c)
 
 
-HEAVY = {"sort", "bytes_has", "byte_in", "bytes_of", "set_slice", "set_part", "slice_two", "set_two", "to_list", "slice", "extend", "list_repeat", "binop", "list_find", "list_count", "find_int", "find_float", "dict_copy", "dict_update", "set_copy", "frozen_new", "fs_op", "fs_cmp", "rich"}
+HEAVY = {"sort", "sort_by", "bytes_has", "byte_in", "bytes_of", "set_slice", "set_part", "slice_two", "set_two", "to_list", "slice", "extend", "list_repeat", "binop", "list_find", "list_count", "find_int", "find_float", "dict_copy", "dict_update", "set_copy", "frozen_new", "fs_op", "fs_cmp", "rich"}
 
 
 def long(f):
@@ -104,7 +105,7 @@ def own(funcs, names, classes, table):
 
 def makes(f):
     """Does it make objects?  Then its copy may be faster even if nothing else runs meanwhile (SOLO in rt_par.c)"""
-    return any(i.op == "rt" and i.mode in ("o_new", "o_tuple") for b in f.blocks for i in b.ins)
+    return any(i.op == "rt" and (i.mode in ("o_new", "o_tuple") or i.mode in TEXTS or i.mode[:2] in ("s_", "y_")) for b in f.blocks for i in b.ins)
 
 
 def uncounted(f):

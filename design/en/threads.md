@@ -57,12 +57,15 @@ Text processing (same day, measured while the machine was idle; 8 pieces of work
 
 | Program | 1 | 2 | 4 | 8 | Times as fast with 8 | Without releasing the GIL | Standard CPython |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| Log of a server in `bytes`, returns `tuple[int, dict, list[tuple]]` | 17.7 | 9.7 | 5.4 | 2.8 | 6.4 | 19 | 27 |
-| 150 thousand lines with `"%6d %-8s %10.3f"` | 14.9 | 8.2 | 4.7 | 2.4 | 6.2 | 28 | 32 |
-| CRC-32 of `bytes`, bit by bit | 1.6 | 0.9 | 0.5 | 0.26 | 6.2 | 1.6 | 107 |
-| Sort 200 thousand `(float, int)` | 33 | 20 | 11 | 6.2 | 5.3 | 84 | 121 |
+| Log of a server in `bytes`, returns `tuple[int, dict, list[tuple]]` | 12.9 | 6.8 | 3.4 | 1.9 | 6.7 | 19 | 27 |
+| 150 thousand lines with `"%6d %-8s %10.3f"` | 12.7 | 6.5 | 3.4 | 2.0 | 6.5 | 28 | 30 |
+| CRC-32 of `bytes`, bit by bit | 1.6 | 0.8 | 0.4 | 0.24 | 6.7 | 1.6 | 115 |
+| Sort 200 thousand `(float, int)` | 21 | 14 | 8.6 | 4.8 | 4.4 | 32 | 96 |
+| The 20 most frequent of 60 thousand words, `sorted(…, key=lambda …)` | 12 | 6.2 | 3.3 | 1.9 | 6.5 | 12 | 22 |
 
 The first version of `%` and of sorting tuples also became 4 to 6 times as fast with 8 threads, but with one thread took 58 and 127 ms: slower than with the GIL. Comparing 1 with 8 threads does not show that; the column without releasing does. Now `%` writes straight into one buffer, and works out the digits of `%.3f` exactly with 128-bit integers; sorting keeps the first item of each tuple next to it as a number.
+
+Later the same day these became faster again, also with one thread, by three changes: short strings come from the same pool of memory as tuples; sorting goes by the bytes of a number that stands for each item (radix sort), and compares the items themselves only where these numbers are equal; and a program with only one thread uses the version without the GIL as well if it measures as faster. `benchmarks/threads_text.py` has these programs.
 
 A program that groups work by key (same day, `dict[str, list[int]]`, 200 thousand words): 42 ms with 1 thread, 21 ms with 8, only 2 times as fast, because copying the received `list[str]` must hold the GIL. The version that returns more than sixty thousand small objects does not get faster at all, so it now automatically switches to not releasing (see section four).
 
@@ -140,7 +143,7 @@ When it cannot be proved, it states the reason and line number, for example `it 
 
 **A few string tasks give up midway**, take back the GIL and are rerun by the original version, with the same answer: for example letters such as `ß` and `ǆ` that have special lengths or rules when changing case, and a few floating-point numbers that are hard to print with `repr`. When the same function often gives up, releasing is tried less and less.
 
-**Not yet possible**: modifying arguments, `bytearray`, `key=` for sorting, `%` with a format that is not constant, encodings other than UTF-8, reading and writing module variables, and programs without type annotations that are executed in object mode.
+**Not yet possible**: modifying arguments, `bytearray`, a `key=` that is a function of Python, `%` with a format that is not constant, encodings other than UTF-8, reading and writing module variables, and programs without type annotations that are executed in object mode.
 
 ## 4. How it executes
 

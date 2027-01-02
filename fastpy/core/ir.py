@@ -329,7 +329,7 @@ RT = {
     "unguess": ([OBJ], NONE, False), "class_attr": ([OBJ, STR], OBJ, True), "has_attr": ([OBJ, STR, INT], BOOL, False),        # class_attr: an object of a native class that a native class holds: no other code runs
     "arr_make": ([OBJ, OBJ, OBJ], OBJ, True),        # array(typecode, list of numbers)
     "tuple_of": ([OBJ], OBJ, True),                  # of a list[int]
-    "sort": ([OBJ, INT], NONE, True), "to_list": ([OBJ, INT], OBJ, True), "reverse": ([OBJ], NONE, True),
+    "sort": ([OBJ, INT], NONE, True), "sort_by": ([OBJ, OBJ, INT], NONE, True), "to_list": ([OBJ, INT], OBJ, True), "reverse": ([OBJ], NONE, True),
     "plain": ([OBJ, CSTR], BOOL, False), "dict_new": ([INT, INT], OBJ, True), "dict_clear": ([OBJ], NONE, True), "dict_copy": ([OBJ], OBJ, True), "dict_keys": ([OBJ], OBJ, True), "dict_update": ([OBJ, OBJ], NONE, True),
     "nd_find": ([OBJ, OBJ], ENT, True), "nd_add_i": ([OBJ, INT], ENT, True), "nd_add": ([OBJ, OBJ], ENT, True),   # nd_add: for a key that is not there; the caller stores the value
     "nd_del_i": ([OBJ, INT], NONE, True), "dict_del": ([OBJ, OBJ], NONE, True),
@@ -382,7 +382,7 @@ QUIET = {"pow_i": "q_pow_i", "pow_f": "q_pow_f", "shl": "q_shl", "truediv": "q_t
 RT.update({q: RT[n] for n, q in QUIET.items()})
 for _n in ("dict_new", "dict_clear", "dict_copy", "dict_update", "nd_find", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_new", "set_add", "set_has", "set_del", "set_next", "set_len",
            "pd_key", "pd_get", "pd_set", "pd_next", "pd_val", "dict_keys", "set_copy", "frozen_new", "fs_op", "fs_cmp", "fs_len", "fs_least", "fs_has", "fs_next", "fs_fill", "set_pop", "rich", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool",
-           "chr", "char", "str_int", "str_float", "str_obj", "repr", "str_cat", "str_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord", "slice", "binop", "format", "list_del", "list_insert", "list_find", "list_count", "sort", "to_list", "reverse", "bytes_has", "byte_in", "bytes_of", "set_slice", "set_part", "slice_two", "set_two"):
+           "chr", "char", "str_int", "str_float", "str_obj", "repr", "str_cat", "str_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord", "slice", "binop", "format", "list_del", "list_insert", "list_find", "list_count", "sort", "sort_by", "to_list", "reverse", "bytes_has", "byte_in", "bytes_of", "set_slice", "set_part", "slice_two", "set_two"):
     RT["o_" + _n] = RT[_n]                           # rt_own.c, rt_text.c
 # methods of str there: f(n, array of the string and the arguments)
 TEXT = """isalpha isdecimal isdigit isnumeric isalnum isspace isprintable isascii isupper islower istitle isidentifier lower upper swapcase title capitalize casefold find rfind index rindex count startswith endswith

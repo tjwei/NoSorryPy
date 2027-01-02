@@ -75,7 +75,7 @@ print(count([1, 5, 9], 6))
 | Call | other `@native` functions that keep to the same rules, also itself |
 | Return | numbers, `str`, `bytes`, and what it has made itself; also several of them, `return total, names` |
 
-Not yet, so that the GIL stays: changing an argument, variables of the module, `bytearray`, a `key=` for sorting, `%` with a format that is not a constant, encodings other than UTF-8, functions without types.
+Not yet, so that the GIL stays: changing an argument, variables of the module, `bytearray`, a `key=` that is not compiled (see [the language](language.md)), `%` with a format that is not a constant, encodings other than UTF-8, functions without types.
 
 **Another thread may change the argument meanwhile.** The function still sees it as it was at one moment: it works on a copy, which is made before the GIL is released.
 
