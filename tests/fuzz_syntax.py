@@ -227,7 +227,8 @@ def show(x):
         r = [x.__name__, x.__qualname__]
         for a in ((), (1,), (2, 3), (4, 5, 6)):
             try: r.append(show(x(*a)))
-            except (TypeError, MemoryError) as e: r.append(type(e).__name__)
+            except (MemoryError, RecursionError): r.append('too deep')      # (the budget of num, or Python's limit: which comes first depends on how many frames there are)
+            except TypeError as e: r.append(type(e).__name__)
             except Exception as e: r.append((type(e).__name__, str(e)))
         return r
     if hasattr(x, "send"):
