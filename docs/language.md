@@ -88,7 +88,7 @@ Limits: fields of `@native` classes and items of native lists have 64 bits also 
 ## Lists and dicts
 
 - `[]`, `[0] * n`, `{}` and comprehensions in compiled functions make native containers.
-- An ordinary `list` or `dict` that Python passes in is converted on the way in, and changes are written back. This takes about 10 ns for each item. If an item has the wrong type, Python runs the function instead.
+- An ordinary `list` or `dict` that Python passes in is converted on the way in, and changes are written back. This takes about 10 ns for each item. If an item has the wrong type, Python runs the function instead. In exact mode Python also runs it where it turns out to be faster, because the conversion takes longer than the work (measured for lists and dicts of 512 items or more, in programs with one thread).
 - A `list[int]` that a function returns is a native list. It behaves and compares like a list, but `isinstance(x, list)` is `False`. Use `list(x)` where that matters.
 
 ## Classes

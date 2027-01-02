@@ -88,7 +88,7 @@ print(power(3, 30), power(3, 50))
 ## list 與 dict
 
 - 在編譯的函數裡，`[]`、`[0] * n`、`{}` 和推導式會建立原生容器。
-- Python 傳進來的一般 `list`、`dict` 會先轉換，改動再寫回去，每一項約 10 ns。有型別不符的項目時，改由 Python 執行那個函數。
+- Python 傳進來的一般 `list`、`dict` 會先轉換，改動再寫回去，每一項約 10 ns。有型別不符的項目時，改由 Python 執行那個函數。精確模式下，若轉換花的時間比工作本身還多、由 Python 執行反而較快，也會改由 Python 執行（只有一個執行緒的程式，對 512 項以上的 list 與 dict 實際量時間決定）。
 - 函數回傳的 `list[int]` 是原生 list。用起來、比較起來都像 list，但 `isinstance(x, list)` 是 `False`。在意的話用 `list(x)`。
 
 ## 類別

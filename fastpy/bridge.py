@@ -210,6 +210,9 @@ def mutates(info, param, t, fns, seen):
 EXACT = {"i": {int}, "w": {int}, "B": {int}, "u": {int}, "d": {float}, "?": {bool}, "O": None}
 
 
+PICK_FROM, PICK_SIZES, PICK_AGAIN, PICK_ALONE = 512, 64, 512, 0                 # see Bridge.pick
+
+
 def to_native(v, t, rt, memo, loose=False):
     """Native copy of a Python list/dict, or None if an element would change type."""
     if id(v) in memo:
@@ -300,6 +303,7 @@ class Bridge:
         self.rt, self.on, self.never, self.given = rt, True, False, {}      # given: {thread: what it has handed to the compiled code}
         self.exact = bool(info.fn.__globals__.get("__fastpy_exact__"))
         self.t_copy = self.t_run = 0.0
+        self.tried = {}                              # {how large the arguments are: see `pick`}
         self.types, self.mutates = {i: bare(t) for i, (n, t) in enumerate(info.entry_params) if n in info.entry_auto}, False
         try:
             for i, (n, t) in enumerate(info.entry_params):
@@ -342,6 +346,36 @@ class Bridge:
                 return False
         return True
 
+    def pick(self, args):
+        """Where making the copies takes longer than what the function then does, Python may be faster.  That is measured, for each size of the arguments: three calls each way, and
+        after that the better one, with a look at the other one now and then.  -> [best time here, best time of Python, calls, does copying take longer?] or None: no question"""
+        if not self.exact or _thread._count() > PICK_ALONE:      # (only there both always give the same.)  With other threads the compiled code has more than its speed to offer: it may run without the GIL
+            return None
+        size, large = [], False
+        for i, a in enumerate(args):
+            if i in self.types and type(a) in (list, dict, array.array):
+                size.append(len(a).bit_length())
+                large |= len(a) >= PICK_FROM
+            elif type(a) is int:
+                size.append(a.bit_length())
+        if not large:
+            return None
+        size = tuple(size)
+        p = self.tried.get(size)
+        if p is None and len(self.tried) < PICK_SIZES:
+            p = self.tried[size] = [9e9, 9e9, 0, False]
+        return p
+
+    def python(self, info, args, p):
+        t = time.perf_counter()
+        try:
+            return self.go(info, info.fn, args)
+        finally:
+            t = time.perf_counter() - t
+            p[1] = min(p[1], t) if t < 4 * p[1] else 9e9      # (much longer than before: it has other work to do now, so both are tried again)
+            if p[1] == 9e9:
+                p[0], p[2] = 9e9, 0
+
     def go(self, info, f, full):
         args, kw = info.spread(tuple(full))
         return f(*args, **kw)
@@ -372,6 +406,11 @@ class Bridge:
             return self.go(info, info.fn, args)
         if self.never:
             return self.go(info, info.fn, args)
+        p = self.pick(args)
+        if p is not None:
+            p[2] += 1
+            if p[3] and p[2] > 3 and (p[2] <= 6 or (p[1] < .9 * p[0]) ^ (p[2] % PICK_AGAIN == 0)):
+                return self.python(info, args, p)
         t0 = time.perf_counter()
         memo, new = {}, list(args)
         for i, t in self.types.items():
@@ -402,9 +441,12 @@ class Bridge:
         for o, n in memo.values():
             if r is n:
                 r = o
-        self.t_copy += t1 - t0 + time.perf_counter() - t2
+        t3 = time.perf_counter()
+        if p is not None:
+            p[0], p[3] = min(p[0], t3 - t0), p[3] or t1 - t0 + t3 - t2 > t2 - t1
+        self.t_copy += t1 - t0 + t3 - t2
         self.t_run += t2 - t1
-        if self.t_copy > 0.002 and self.t_copy > 20 * self.t_run:    # copying costs more than interpreting would
+        if self.t_copy > (0.0004 if self.exact else 0.002) and self.t_copy > 20 * self.t_run:    # copying costs more than interpreting would
             self.on = False
             if info.owner is None and not self.given:
                 info.jf.hook = None                  # ordinary lists go to Python at once; native ones still reach the compiled code
