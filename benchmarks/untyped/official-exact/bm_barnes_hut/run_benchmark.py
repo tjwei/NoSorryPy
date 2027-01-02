@@ -8,6 +8,7 @@ No visualization, pure Python implementation without dependencies.
 from __future__ import annotations
 from fastpy import native
 __fastpy_exact__ = True
+__fastpy_relax__ = ("int_as_float",)
 import pyperf
 import math
 DEFAULT_ITERATIONS = 100

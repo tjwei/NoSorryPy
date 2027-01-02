@@ -178,6 +178,28 @@ A class with `NamedTuple` is now a tuple for the compiler, with a name: the fiel
 
 **`float_order` was counted before it was built**, and it can wait. Of 7,599 files of real programs about two have a loop that only adds up floats, against 881 sums of integers or unknown things: programs that calculate much use NumPy. Among our own small programs it is common. And `sum()` of floats is not a plain sum in Python since 3.12, it corrects the rounding errors.
 
+## 2027-01-02, evening: an int is not a float, and a mistake in what was measured
+
+**The last version made `raytrace` 40 times slower in exact mode**, 1.9 -> 80 ms, and it was published before anybody saw it: speed had been compared with 45 small programs, not with the official ones. Two causes:
+
+- Items of tuples were no longer converted from `int` to `float`, and the program writes `(0, 0, 0)` for a colour. Python took over each time.
+- `result = i` and `return result` counted as use of the whole tuple, so the object had to be made. They only hand the parts on.
+
+**An `int` where a `float` is annotated stays an `int` in exact mode** now everywhere but in the fields of native classes. That is right, and expensive where programs write `0` for `0.0`:
+
+| | converted | strict |
+|---|---|---|
+| raytrace | 1.9 ms | 135 ms |
+| barnes_hut | 10 ms | 1,280 ms |
+| spectral_norm | 0.56 ms | 21.7 ms |
+| deltablue | 0.18 ms | 2.28 ms |
+
+So this is the first difference that a program may allow by name: `__fastpy_relax__ = ("int_as_float",)`. The official programs in `official-exact` do, their times are not for strict mode. Next: to prove where nobody can tell. `scale(-1)` only multiplies floats by it.
+
+**Two older mistakes, found by random programs:** `abs(-2**63)` put into a list raised `OverflowError` in exact mode if the function had changed something before; and the older compiler, which gets what the new one does not take, did not make native lists in `{"a": [1]}`.
+
+**Measured with the wrong Python:** the first comparison of strict and converted showed no difference at all. That Python had no LLVM, so all three columns were the interpreter. What gave it away: the numbers were as large as CPython's.
+
 ## Lessons
 
 Most of these cost a day or a wrong claim:

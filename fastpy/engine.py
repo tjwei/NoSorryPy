@@ -45,6 +45,9 @@ C._rt = _rt
 
 
 # ---------------------------------------------------------------- typed containers
+RELAX = {"int_as_float"}                             # the differences from Python that a program may allow, by name
+
+
 class _Spec:
     """nlist[T] / ndict[K, V]: a constructor that also works as an annotation."""
 
@@ -456,6 +459,9 @@ class Unit:
         if everything or self.stale:
             self.invalidate()
             self.exact = bool(self.globals.get("__fastpy_exact__"))
+            relax = self.globals.get("__fastpy_relax__", ())
+            if unknown := {relax} - RELAX if isinstance(relax, str) else set(relax) - RELAX:
+                raise ValueError(f"__fastpy_relax__: {', '.join(sorted(unknown))} is not known, only {', '.join(sorted(RELAX))}")
             if CORE and MODE == "native":
                 units.compile_(self, _rt)
             for i in self.fns.values():

@@ -18,7 +18,7 @@ A mode is a statement ("this function executes no Python code"). The compiler pr
 
 ## Strict and relaxed: where a premise comes from
 
-*Decided on 2027-01-02, not built yet.*
+*Decided on 2027-01-02. The first one is built: `__fastpy_relax__ = ("int_as_float",)` for a whole module.*
 
 Some things that CPython does are an accident of how it is made: the order of a set, the moment at which an object goes away, whether two equal constants are one object. Others are promised by the language, but not everybody needs them: floats are added one after the other. To keep them can cost speed. In C, adding 4,096 floats in order takes 6 to 8 times as long as in any order, since the processor cannot add several at once.
 

@@ -10,6 +10,7 @@ From http://www.lshift.net/blog/2008/10/29/toy-raytracer-in-python
 from __future__ import annotations
 from fastpy import native
 __fastpy_exact__ = True
+__fastpy_relax__ = ("int_as_float",)
 import array
 import math
 import pyperf

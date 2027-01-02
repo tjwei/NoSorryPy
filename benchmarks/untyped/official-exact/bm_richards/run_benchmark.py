@@ -11,6 +11,7 @@ based on a Java version:
 from __future__ import annotations
 from fastpy import native
 __fastpy_exact__ = True
+__fastpy_relax__ = ("int_as_float",)
 import pyperf
 I_IDLE = 1
 I_WORK = 2

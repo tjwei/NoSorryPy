@@ -38,7 +38,7 @@ In the default mode:
 
 In both modes:
 
-- An `int` passed where `float` is annotated becomes a float: `3` comes back as `3.0`.
+- A `float` field of a `@native` class holds a float also if it was given an `int`. Elsewhere this happens only without exact mode, or if the program [allows it](language.md#exact-mode).
 - A `list[int]` that a compiled function returns is not an instance of `list`, though it behaves like one.
 - An ordinary list assigned to a field of a `@native` object is copied, with a `RuntimeWarning`.
 - Fields that hold numbers start as 0.

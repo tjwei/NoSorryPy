@@ -58,6 +58,7 @@ class Split:
     """The variables of f that become two: x?c is 1 if x is a number, 0 if it is None and -1 if it has no value; x?v is the number"""
     def __init__(self, f, none):
         self.f, self.none = f, none
+        self.strict = any(i.op == "typeis" and i.mode == FLOAT for b in f.blocks for i in b.ins)         # is an int no float here?  (see lower.conv)
         self.defs = {i.dst.n: i for b in f.blocks for i in b.ins if i.dst is not None}
         self.uses = {}
         for b in f.blocks:
@@ -96,7 +97,7 @@ class Split:
             if i.op == "copy":
                 if self.looked(i.dst.n, xs):
                     return xs
-            elif not (i.op in ("release", "retain", "isnull") and not i.mode or i.op == "rt" and i.mode == "unbox_float" or i.op == "store" and i.mode in self.vars or
+            elif not (i.op in ("release", "retain", "isnull") and not i.mode or i.op == "rt" and i.mode == "unbox_float" or i.op == "typeis" and i.mode == FLOAT or i.op == "store" and i.mode in self.vars or
                       i.op == "same" and any(self.is_none(a) for a in i.args if not (isinstance(a, Temp) and a.n == n)) or i.op == "vrt" and (i.mode in ("pack", "whole") or i.mode == "tuple" and b.cold and xs != {0}) or i.op == "call" and xs != {0} or
                       i.op == "ret" and self.f.ret == ("rec", INT, FLOAT)):
                 return xs
@@ -114,7 +115,7 @@ class Split:
             return True
         if i.op == "rt" and i.mode in ("box_float", "maybe_float"):
             return not self.looked(i.dst.n, {0})
-        if not checked and not (i.op == "vrt" and i.mode in ("rest_resume", "rest_call")):
+        if self.strict or not checked and not (i.op == "vrt" and i.mode in ("rest_resume", "rest_call")):
             return False
         for j in b.ins:
             if j.op in ("copy", "chkty") and isinstance(j.args[0], Temp) and j.args[0].n in same:
@@ -164,6 +165,8 @@ class Split:
                 elif op == "same" and any(ours(a) for a in i.args):
                     a = next(a for a in i.args if ours(a))
                     out.append(Instr("icmp", [pair[a.n][0], Const(0, INT)], i.dst, "eq", line=i.line))
+                elif op == "typeis" and ours(a):
+                    out.append(Instr("icmp", [pair[a.n][0], Const(1, INT)], i.dst, "eq", line=i.line))
                 elif op == "rt" and i.mode == "unbox_float" and ours(a):
                     c, x = pair[a.n]
                     if not (isinstance(c, Const) and c.v == 1):

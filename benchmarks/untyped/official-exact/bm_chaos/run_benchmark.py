@@ -5,6 +5,7 @@ Copyright (C) 2005 Carl Friedrich Bolz
 from __future__ import annotations
 from fastpy import native
 __fastpy_exact__ = True
+__fastpy_relax__ = ("int_as_float",)
 import math
 import random
 import pyperf

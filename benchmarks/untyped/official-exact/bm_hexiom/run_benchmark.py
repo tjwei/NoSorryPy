@@ -10,6 +10,7 @@ Source: https://github.com/slowfrog/hexiom : hexiom2.py, level36.txt
 from __future__ import annotations
 from fastpy import native
 __fastpy_exact__ = True
+__fastpy_relax__ = ("int_as_float",)
 import io
 import pyperf
 DEFAULT_LEVEL = 25

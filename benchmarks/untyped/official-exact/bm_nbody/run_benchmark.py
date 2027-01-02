@@ -16,6 +16,7 @@ Modified by Tupteq, Fredrik Johansson, and Daniel Nanz.
 from __future__ import annotations
 from fastpy import native, typed
 __fastpy_exact__ = True
+__fastpy_relax__ = ("int_as_float",)
 import pyperf
 __contact__ = 'collinwinter@google.com (Collin Winter)'
 DEFAULT_ITERATIONS = 20000

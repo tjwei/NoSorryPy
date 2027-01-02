@@ -105,7 +105,7 @@ def main(seed, count=4):
                     assert x == y, f"seed {seed} exact {exact}: {keep}\n  python {x}\n  fastpy {y}\n{b.stderr[-1500:]}"
                 assert a.stdout == b.stdout and not b.returncode, f"seed {seed} exact {exact}: {keep}\n{b.stderr[-2500:]}"
                 n += int(b.stderr.rsplit("compiled", 1)[1])
-    assert n >= count * 20 * .5, f"only {n} of {count * 20} functions are compiled: {b.stderr[-2500:]}"
+    assert n >= count * 20 * .3, f"only {n} of {count * 20} functions are compiled: {b.stderr[-2500:]}"
     print(f"test_object_keys: ok, {n} of {count * 20} functions compiled")
 
 

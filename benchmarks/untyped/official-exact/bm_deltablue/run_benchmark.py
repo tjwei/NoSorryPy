@@ -20,6 +20,7 @@ the layout & logic from the original. (Ugh.)
 from __future__ import annotations
 from fastpy import native
 __fastpy_exact__ = True
+__fastpy_relax__ = ("int_as_float",)
 import pyperf
 
 class OrderedCollection(list):

@@ -581,6 +581,15 @@ def named(tree):
         n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef))} | {(a.asname or a.name).split(".")[0] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
 
 
+def relaxed(tree):
+    """What the program allows: __fastpy_relax__ = ("int_as_float",)"""
+    for s in tree.body:
+        if isinstance(s, ast.Assign) and ast.unparse(s.targets[0]) == "__fastpy_relax__":
+            names = ast.literal_eval(s.value)
+            return {names} if isinstance(names, str) else set(names)          # (the engine looks whether they exist)
+    return set()
+
+
 class Module:
     """Functions to compile, module constants and what the names `math...` mean."""
 
@@ -591,6 +600,7 @@ class Module:
         match.simplify(tree)
         self.named, self.boxed = None, boxed or {}   # boxed: {function: 1 or 2}, see Checker.big and Checker.all
         self.exact, self.seen, self.several = exact, seen, varied          # see exact.py
+        self.strict_float = exact and "int_as_float" not in relaxed(tree)  # an int where a float is annotated stays one: Python goes on there
         self.sure = exact and guess                  # x.name(...) with an unknown x is taken to be one of the methods known here, and else Python goes on (and then this gets False, see driver.objects)
         self.uses, self.known_uses, self.made_generators = {}, {}, {}                # id of an expression -> the theorem that is used there (theorems.Use); all that were tried; comprehensions as generators
         self.strided, self.fp, self.aliases, self.soft, self.loose = strided, dict(names or {}), {}, soft, loose

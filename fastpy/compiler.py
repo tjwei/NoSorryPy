@@ -3023,7 +3023,25 @@ class Fn:
                         return V(r.c, t, r.tmp)
             return None
         if t[0] == "dict":
-            return None
+            x = norm(t[2]) if len(t) > 2 and t[2] else OBJ
+            if x[0] not in ("nlist", "ndict") or not isinstance(n, (ast.Dict, ast.DictComp)) or isinstance(n, ast.Dict) and None in n.keys:
+                return None
+            value = lambda v: self.box(self.native_display(v, x) or self.coerce(self.x(v, x), x))         # the values have to be native as well: {"a": [1]}
+            r = self.perm(OBJ)
+            self.e(f"Py_XSETREF({r},PyDict_New());")
+            self.fail(f"!{r}")
+
+            def put(k, v):
+                a, b = self.box(self.x(k)), value(v)
+                self.fail(f"PyDict_SetItem({r},{a.c},{b.c})<0")
+            if isinstance(n, ast.Dict):
+                for k, v in zip(n.keys, n.values):
+                    put(k, v)
+            else:
+                self.comp(n.generators, lambda: put(n.key, n.value))
+            x = self.tmp(OBJ)
+            self.e(f"{x}={r}; {r}=NULL;")
+            return V(x, t, x)
         if isinstance(n, ast.Dict) and None not in n.keys:
             d = self.new_container(t, [])
             for k, v in zip(n.keys, n.values):

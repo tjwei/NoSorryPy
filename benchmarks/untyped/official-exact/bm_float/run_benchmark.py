@@ -4,6 +4,7 @@ Artificial, floating point-heavy benchmark originally used by Factor.
 from __future__ import annotations
 from fastpy import native
 __fastpy_exact__ = True
+__fastpy_relax__ = ("int_as_float",)
 import pyperf
 from math import sin, cos, sqrt
 POINTS = 100000

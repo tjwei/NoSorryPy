@@ -42,6 +42,8 @@ def used_whole(d):
     """The variables whose value is used as a whole somewhere in the function d, not only x[i], x.y and a, b = x; and those of them that are never taken apart
     and get what a list or dict holds, where the object exists already"""
     out, parts, other = set(), set(), set()
+    up = {id(c): n for n in ast.walk(d) if isinstance(n, ast.Compare) and all(isinstance(o, (ast.Is, ast.IsNot)) for o in n.ops) for c in ast.iter_child_nodes(n)
+          if all(isinstance(x, ast.Constant) and x.value is None for x in n.comparators)}         # (x is None looks at no object)
     for n in ast.walk(d):
         if isinstance(n, (ast.Attribute, ast.Subscript, ast.Starred)) or isinstance(n, ast.Assign) and all(isinstance(t, (ast.Tuple, ast.List)) for t in n.targets):
             if not (isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Slice)):
@@ -49,7 +51,12 @@ def used_whole(d):
         elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
             out |= {n.func.value.id} if isinstance(n.func.value, ast.Name) else set()
             other.add(id(n.func))                    # (x.m() is no field)
-    out |= {n.id for n in ast.walk(d) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and id(n) not in parts}
+    # x = y only hands the parts on, and so does `return y`: y is used as a whole if x is
+    on = [(n.targets[0].id, n.value) for n in ast.walk(d) if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Name)]
+    passed = {id(y) for _, y in on} | {id(n.value) for n in ast.walk(d) if isinstance(n, ast.Return) and isinstance(n.value, ast.Name)}
+    out |= {n.id for n in ast.walk(d) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and id(n) not in parts and id(n) not in passed and not isinstance(up.get(id(n)), ast.Compare)}
+    while more := {y.id for x, y in on if x in out} - out:
+        out |= more
     good = {id(n.target) for n in ast.walk(d) if isinstance(n, ast.For)} | {id(n.targets[0]) for n in ast.walk(d) if isinstance(n, ast.Assign) and isinstance(n.value, ast.Subscript)}
     apart = {x.id for n in ast.walk(d) if id(n) not in other and not isinstance(n, ast.Call) for x in ast.iter_child_nodes(n) if id(x) in parts and isinstance(x, ast.Name)}
     return out, out - apart - {n.id for n in ast.walk(d) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load) and id(n) not in good}
@@ -843,7 +850,7 @@ class Lower:
 
     def item_as(self, o, t):
         """The object o out of a tuple as a t.  In an exact program an int is not taken for a float: Python would show 2 and not 2.0."""
-        if t == FLOAT and self.m.exact and not self.is_sure and not self.later:
+        if t == FLOAT and self.m.strict_float and not self.is_sure and not self.later:
             self.loose = True
             self.must(self.emit("typeis", [o, self.konst(("type", FLOAT))], BOOL, FLOAT))
         return self.unbox(o, t)
@@ -895,6 +902,8 @@ class Lower:
         if is_tuple(t):
             return Boxed(o, t)
         if t in (INT, FLOAT, BOOL):
+            if t == FLOAT and self.m.strict_float and not self.is_sure:
+                self.must(self.emit("typeis", [self.cast(o, OBJ), self.konst(("type", FLOAT))], BOOL, FLOAT))
             r = self.rt("unbox_" + t, self.cast(o, OBJ))
             if self.m.exact and not self.is_sure:    # as in tested() (an int in the place of a float becomes one)
                 self.cur.ins[-1].other = True
@@ -939,6 +948,10 @@ class Lower:
             return v
         return self.konst(("const", chr(v.v)), STR) if isinstance(v, Const) else self.make("char", self.cast(v, INT))
 
+    def flt(self, v):
+        """The number v, to calculate with: there 1 is as good as 1.0"""
+        return self.conv(v, FLOAT) if v.ty not in (INT, BOOL) else Const(float(v.v), FLOAT) if isinstance(v, Const) else self.emit("i2f", [self.conv(v, INT)], FLOAT)
+
     def conv(self, v, want):
         t = v.ty
         if t == want or want is None:
@@ -965,6 +978,8 @@ class Lower:
             return self.cast(self.box(v), want)
         if is_ref(t):
             return self.cast(v, want)
+        if want == FLOAT and self.m.strict_float and not self.is_sure and not self.later:
+            self.must(Const(False, BOOL))            # (it would be shown as 2.0 from now on, and Python shows 2)
         if isinstance(v, Const) and t in (INT, BOOL):
             return Const({INT: int, FLOAT: float}[want](v.v), want)
         if t == BOOL:
@@ -2608,7 +2623,7 @@ class Lower:
             if p in ("le", "ge"):
                 return self.emit("icmp", [self.emit("iadd", [r, I(p == "le")], INT, "wrap"), I(2)], BOOL, "ult")
             return self.emit("icmp", [r, I({"lt": -1, "gt": 1}.get(p, 0))], BOOL, "ne" if p == "ne" else "eq")
-        return self.merge(self.small(a), BOOL, lambda: self.emit("fcmp", [self.conv(a, FLOAT), b], BOOL, p), slow, True)
+        return self.merge(self.small(a), BOOL, lambda: self.emit("fcmp", [self.flt(a), b], BOOL, p), slow, True)
 
     # ---- expressions
     def by_theorem(self, e, u):
@@ -3041,7 +3056,7 @@ class Lower:
         if a.ty == b.ty == BOOL and o in (ast.BitAnd, ast.BitOr, ast.BitXor):
             return self.emit({ast.BitAnd: "band", ast.BitOr: "bor", ast.BitXor: "bxor"}[o], [a, b], BOOL)
         if FLOAT in (a.ty, b.ty):
-            return self.fbin(o, self.conv(a, FLOAT), self.conv(b, FLOAT))
+            return self.fbin(o, self.flt(a), self.flt(b))
         if o is ast.Pow:
             a, b = self.conv(a, INT), self.conv(b, INT)
             if self.m.exact:
@@ -3096,7 +3111,7 @@ class Lower:
             self.zero(b)
 
             def fast():
-                return self.emit("fdiv", [self.conv(a, FLOAT), self.conv(b, FLOAT)], FLOAT)
+                return self.emit("fdiv", [self.flt(a), self.flt(b)], FLOAT)
             x, y = self.small(a), self.small(b)
             both = (y if x.v else x) if isinstance(x, Const) else x if isinstance(y, Const) and y.v else self.emit("band", [x, y], BOOL)
             return self.merge(both, FLOAT, fast, lambda: self.rt("truediv", a, b), True)
@@ -3524,14 +3539,14 @@ class Lower:
 
     def set_item(self, l, i, v):
         if is_buf(l.ty):
-            v = self.conv(v, ELEM[l.ty[1]][0])
+            v = self.flt(v) if ELEM[l.ty[1]][0] == FLOAT else self.conv(v, ELEM[l.ty[1]][0])     # (a buffer makes floats of them in Python too)
             if v.ty == INT and l.ty[1] != "i64":
                 v = self.emit("fits", [v], INT, l.ty[1], self.err())
             self.emit("bset", [l, *i, v])
             return
         if head(l.ty) == "array":
             t = ARRAY[l.ty[1]]
-            v = self.conv(v, ELEM[t][0])
+            v = self.flt(v) if ELEM[t][0] == FLOAT else self.conv(v, ELEM[t][0])     # (a buffer makes floats of them in Python too)
             if v.ty == INT and t != "i64":           # else Python says what is wrong with it
                 lo, hi = LIMITS[t]
                 self.must(self.emit("icmp", [v, ZERO], BOOL, "ge") if t == "u64" else self.emit("icmp", [self.emit("isub", [v, I(lo)], INT, "wrap"), I(hi - lo + 1)], BOOL, "ult"), f"the value does not fit {show(l.ty)}")
@@ -4496,7 +4511,7 @@ class Lower:
     # ---- builtin functions
     def c_math(self, e, name):
         spec = MATH2.get(name) or (FLOAT, FLOAT)
-        vs = [self.conv(v, t) for v, t in zip([self.present(v) for v in self.exprs(e.args)], spec)]
+        vs = [self.flt(v) if t == FLOAT else self.conv(v, t) for v, t in zip([self.present(v) for v in self.exprs(e.args)], spec)]
         v = vs[0]
         if name == "sqrt":
             self.raiseif(self.emit("fcmp", [v, Const(0.0, FLOAT)], BOOL, "lt"), "ValueError", "expected a nonnegative input")
@@ -4541,7 +4556,7 @@ class Lower:
             self.raiseif(self.negate(self.emit("icmp", [v, I(0x110000)], BOOL, "ult")), "ValueError", "chr() arg not in range(0x110000)")
             return self.cast(v, CHAR)
         if name == "float":
-            return self.rt("str_float_", self.text(v)) if v.ty in (STR, CHAR) else self.conv(v, FLOAT)
+            return self.rt("str_float_", self.text(v)) if v.ty in (STR, CHAR) else self.flt(v)
         if name == "int":
             if v.ty in (STR, CHAR):
                 return self.rt("str_int_", self.text(v), vs[1] if len(vs) > 1 else I(10))
@@ -4555,7 +4570,7 @@ class Lower:
             return self.unbox(self.vrt("method", self.konst(("const", "__round__"), STR), vs), self.ty(e))
         if name == "divmod":
             if FLOAT in (v.ty, vs[1].ty):
-                a, b = (self.conv(x, FLOAT) for x in vs)
+                a, b = (self.flt(x) for x in vs)
                 return Tup([self.fbin(ast.FloorDiv, a, b), self.fbin(ast.Mod, a, b)])
             a, b = (self.conv(x, INT) for x in vs)
             return Tup([self.ibin(ast.FloorDiv, a, b), self.ibin(ast.Mod, a, b)])
@@ -4564,15 +4579,14 @@ class Lower:
             return self.emit("fabs", [v], FLOAT)
         v = self.conv(v, INT)
         neg = self.emit("icmp", [v, ZERO], BOOL, "lt")
-        self.raiseif(self.emit("icmp", [v, I(-2**63)], BOOL, "eq"), "OverflowError", "native int overflow")
-        return self.emit("select", [neg, self.emit("isub", [ZERO, v], INT, "wrap"), v], INT)
+        return self.emit("select", [neg, self.emit("isub", [ZERO, v], INT, "trap", self.err()), v], INT)          # (as -v, so that exact.py knows that it may be too big)
 
     def least(self, vs, name, ty):
         """min, max: the first of equal values wins"""
         p = "lt" if name == "min" else "gt"
         v = vs[0]
         if ty in SCALAR:
-            vs = [self.conv(v, ty) for v in vs] if ty == FLOAT else vs
+            vs = [self.flt(v) for v in vs] if ty == FLOAT else vs
             v = vs[0]
             for w in vs[1:]:
                 v = self.emit("select", [self.relation(p, w, v), w, v], v.ty)
@@ -4648,7 +4662,7 @@ class Lower:
             r, low = self.local(ty, "v"), self.local(FLOAT, "low")
             with self.scope():
                 start = self.expr(e.args[1]) if len(e.args) > 1 else ZERO
-                self.store(r, self.conv(start, ty))
+                self.store(r, self.flt(start) if ty == FLOAT else self.conv(start, ty))
                 early = self.local(BOOL, "early") if start.ty == INT and len(e.args) > 1 and ty == FLOAT else None
                 if early:                            # an int plus the first float is an ordinary addition
                     self.store(early, Const(True, BOOL))
@@ -4663,7 +4677,7 @@ class Lower:
                 if ty == INT:
                     self.store(r, self.emit("iadd", [self.load(r), self.conv(v, INT)], INT, "trap", self.err()))
                 elif v.ty != FLOAT:
-                    self.store(r, self.emit("fadd", [self.load(r), self.conv(v, FLOAT)], FLOAT))
+                    self.store(r, self.emit("fadd", [self.load(r), self.flt(v)], FLOAT))
                 else:                                # Python adds the rounding errors up and corrects the result
                     s = self.load(r)
                     t = self.emit("fadd", [s, v], FLOAT)
@@ -4767,8 +4781,8 @@ class Lower:
             r = self.rt("obj_rand", *what, a, b) if kind < 2 else self.rt("obj_randf", *what)
             if kind == 3:
                 x, y = vals
-                d = self.emit("fsub", [self.conv(y, FLOAT), self.conv(x, FLOAT)], FLOAT)
-                r = self.emit("fadd", [self.conv(x, FLOAT), self.emit("fmul", [d, r], FLOAT)], FLOAT)
+                d = self.emit("fsub", [self.flt(y), self.flt(x)], FLOAT)
+                r = self.emit("fadd", [self.flt(x), self.emit("fmul", [d, r], FLOAT)], FLOAT)
             self.put(out, r)
         self.br(end)
         self.cur = no

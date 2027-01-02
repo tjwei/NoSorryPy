@@ -84,7 +84,14 @@ print(power(3, 30), power(3, 50))
 
 在精確模式裡，參數的型別和標註不符也不是錯誤，會改由 Python 執行那個函數。
 
-標註 `float` 的地方給了 `int`，會變成 `float`，精確模式也一樣：Python 會印出 `2`，編譯後的程式印出 `2.0`。只有 tuple 的項目例外，會保持原樣。
+標註 `float` 的地方給了 `int`，在精確模式會保持 `int`：從那裡起改由 Python 執行，如果常常發生就會很慢。可以把 `0` 改寫成 `0.0`，或指名允許這個差別：
+
+```python
+__fastpy_exact__ = True
+__fastpy_relax__ = ("int_as_float",)       # 2 可以變成 2.0
+```
+
+其他一切仍然精確。有一種情形不包括在內：`@native` 類別的 `float` 欄位永遠存放 `float`。不使用精確模式時，`int` 在這些地方一律變成 `float`。
 
 限制：`@native` 類別的欄位和原生 list 的內容，在精確模式裡也只有 64 位元。`async def` 和用到 `buffer` 的函數不編譯。
 

@@ -10,6 +10,7 @@ contributed by Daniel Nanz, 2008-08-21
 from __future__ import annotations
 from fastpy import native
 __fastpy_exact__ = True
+__fastpy_relax__ = ("int_as_float",)
 from bisect import bisect
 import pyperf
 SOLVE_ARG = 60

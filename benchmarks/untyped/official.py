@@ -24,5 +24,5 @@ for b in sys.argv[1:2]:
     out, r, _ = propose(src, seen, exact)
     os.makedirs(os.path.join(os.environ.get("OUT", here), to, b), exist_ok=True)
     with open(os.path.join(os.environ.get("OUT", here), to, b, "run_benchmark.py"), "w") as f:
-        f.write(out)
+        f.write(out.replace("__fastpy_exact__ = True\n", "__fastpy_exact__ = True\n__fastpy_relax__ = (\"int_as_float\",)\n", 1))       # (they write 0 for 0.0)
     print(b, len(r["compiled"]), "compiled", {k: v.splitlines()[0][:100] for k, v in r["why"].items() if v != "never called"})

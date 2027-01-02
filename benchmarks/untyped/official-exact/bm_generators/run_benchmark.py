@@ -7,6 +7,7 @@ Author: Kumar Aditya
 from __future__ import annotations
 from fastpy import native
 __fastpy_exact__ = True
+__fastpy_relax__ = ("int_as_float",)
 from collections.abc import Iterator
 import pyperf
 

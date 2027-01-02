@@ -84,7 +84,14 @@ When a number does not fit, Python goes on from that statement, with the values 
 
 An argument of another type than annotated is no error in exact mode either: Python runs the function.
 
-An `int` given where a `float` is annotated becomes a `float`, also in exact mode: Python would print `2`, compiled code prints `2.0`. Items of tuples are the exception, they stay as they are.
+An `int` given where a `float` is annotated stays an `int` in exact mode: Python goes on from there, which is slow if it happens often. Write `0.0` instead of `0`, or allow the difference by name:
+
+```python
+__fastpy_exact__ = True
+__fastpy_relax__ = ("int_as_float",)       # 2 may become 2.0
+```
+
+Everything else stays exact. One case is not covered: a `float` field of a `@native` class always holds a `float`. Without exact mode an `int` always becomes a `float` there.
 
 Limits: fields of `@native` classes and items of native lists have 64 bits also in exact mode. `async def` and functions with `buffer` are not compiled.
 

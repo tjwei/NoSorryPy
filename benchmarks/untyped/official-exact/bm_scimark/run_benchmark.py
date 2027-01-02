@@ -1,6 +1,7 @@
 from __future__ import annotations
 from fastpy import native, typed
 __fastpy_exact__ = True
+__fastpy_relax__ = ("int_as_float",)
 from array import array
 import math
 import pyperf
