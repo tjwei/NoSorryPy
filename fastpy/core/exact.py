@@ -25,11 +25,11 @@ BIG = "big"                                          # a number that may not fit
 OUT = "?"                                            # an object that existed before the call, or may have
 
 # runtime functions that change their first argument
-CHANGES = {"list_grow", "pop", "set_slice", "set_two", "set_part", "extend", "list_del", "list_insert", "sort", "sort_by", "heap", "reverse", "dict_clear", "dict_update", "nd_add_i", "nd_add", "nd_del_i", "dict_del",
+CHANGES = {"list_grow", "pop", "set_slice", "set_two", "set_part", "extend", "list_gone", "list_front", "list_del", "list_insert", "sort", "sort_by", "heap", "reverse", "dict_clear", "dict_update", "nd_add_i", "nd_add", "nd_del_i", "dict_del",
            "pd_set", "set_add", "set_del", "set_pop"}
 # those that may call __eq__, __hash__, __repr__ ... of an object of an unknown class
 RUNS = {"binop", "rich", "contains", "truth", "repr", "str_obj", "format", "extend", "list_find", "list_count", "sort", "sort_by", "heap", "to_list", "nd_find", "nd_add", "dict_del", "dict_update", "dict_copy",
-        "pd_get", "pd_set", "slice_at", "set_new", "frozen_new", "set_copy", "set_add", "set_has", "set_del", "set_slice", "slice", "ordinary"}
+        "pd_get", "pd_set", "slice_at", "set_new", "frozen_new", "set_copy", "set_add", "set_has", "set_del", "set_slice", "slice", "ordinary", "made", "made_end"}
 # those that look at something, make something new or raise an exception
 QUIET = {"o_list_new", "o_list_repeat", "o_list_grow", "o_pop", "o_extend", "o_new", "o_drop", "o_deep", "o_mark", "o_back", "o_dict_new", "o_dict_clear", "o_dict_copy", "o_dict_update", "o_nd_find", "o_nd_add_i", "o_nd_add", "o_nd_del_i", "o_dict_del", "o_set_new", "o_set_add", "o_set_has", "o_set_del", "o_set_next", "o_set_len", "o_pd_key", "o_pd_get", "o_pd_set", "o_pd_next", "o_pd_val", "o_dict_keys", "o_set_copy", "o_frozen_new", "o_fs_op", "o_fs_cmp", "o_fs_len", "o_fs_least", "o_fs_has", "o_fs_next", "o_fs_fill", "o_set_pop", "o_rich", "o_box_int", "o_box_float", "o_box_bool", "o_unbox_int", "o_unbox_float", "o_unbox_bool", "o_take", "o_view", "gil_ask", "gil_go", "gil_undo", "too_deep", "gil_drop", "gil_take", "gil_kept", "list_new", "list_repeat", "pow_i", "pow_f", "shl", "fdiv_floor", "fmod", "truediv", "f2i", "cmp_if", "math", "traceback", "traceback_at", "enter", "leave", "code_at", "argc", "unbox_int", "fits", "unbox_float", "unbox_bool", "want_int", "want_float", "want_bool",
          "box_int", "box_float", "maybe_float", "float_or", "box_bool", "box_none", "chr", "char", "str_int", "str_float", "str_cat", "str_eq", "str_cmp", "bytes_cmp", "bytes_has", "byte_in", "bytes_of", "str_has", "char_in", "str_int_", "str_float_", "ord",
@@ -236,6 +236,7 @@ class Effects:
             look = i.args
             if m in KEYED and (head(i.args[0].ty) == "dict" and plain_type(i.args[0].ty[1]) or self.module(i.args[0])):
                 look = i.args[1:2]
+            look = look[2:] if m == "made" else () if m == "made_end" else look              # (defaultdict and int are known)
             if m in RUNS and not all(self.tame(a) or m in HASHES and self.quiet(a) for a in look if not isinstance(a, Const) and is_ref(a.ty)):
                 self.reads.add(None)
                 self.runs = True

@@ -206,6 +206,24 @@ A trap: a method that a class in ordinary Python overrides got `3.0` for `3`. Wh
 
 **Measured with the wrong Python:** the first comparison of strict and converted showed no difference at all. That Python had no LLVM, so all three columns were the interpreter. What gave it away: the numbers were as large as CPython's.
 
+## 2027-01-02, night: defaultdict, deque, Counter, and lists that were not lists
+
+`d = defaultdict(list)` became an ordinary dict for the compiler (`fastpy/core/defaults.py`). It is a change of the syntax tree: `d[k]` that is read becomes `d.setdefault(k, [])`, `d[k] += 1` becomes `d[k] = d.get(k, 0) + 1`, and `return d` makes the real `defaultdict`. That is right if nobody sees the dict before it is returned, and each use of the variable is one of a short list. Of 194 such variables in the standard library and installed packages, 119 qualify.
+
+20,000 items, CPython / before / now: counting 0.57 / 0.45 / 0.12 ms; a graph of sets 1.35 / 1.27 / 0.75 ms; grouping into lists 0.38 / 0.39 / 0.40 ms. Grouping gains nothing, as each number is turned from an object into an int and back, and little else is done.
+
+`setdefault(k, [])` no longer makes a list that is thrown away when the key is there. This helps ordinary dicts as well.
+
+**An older mistake came to light:** in exact mode a function that returned a `dict[int, list[int]]` gave Python lists of our own type, where `type(x) is list` is false. The conversion left alone what had a second reference, and the old dict itself was that second reference. Now the references from inside the result are counted: what only the result holds is converted, the same list twice stays one list, and what an object still holds stays as it is. 400 random programs had not shown it. None of them gave a name to a list inside the dict.
+
+**deque** (`fastpy/core/queues.py`) became a list and the place where it begins. `popleft` moves the place, empties the slot, so that an object goes when Python lets it go, and now and then removes the empty part. 34 of 81 deques in variables qualify; the others mostly have a `maxlen`, or use `appendleft`. `popleft` and `append` together take 1 ns instead of 30. In the first version they took 22 ns: removing the empty part went item by item. A search on a 100 x 100 grid: 1.8 -> 0.7 ms.
+
+**Counter** is a dict with `get(k, 0)`. 20,000 words, CPython / now: 1.17 / 0.14 ms.
+
+**A crash on the way:** where a function may have to go on with numbers of any size, all its numbers were objects, also the place in the deque, and the runtime took the address of an object for an index. The place can never exceed the length of a list. The compiler is told so now.
+
+**Other traps:** the tree was changed in place, so that the old meaning stayed after `defaultdict` had been replaced; and `x += 'a'` must say `+=` in its error.
+
 ## Lessons
 
 Most of these cost a day or a wrong claim:

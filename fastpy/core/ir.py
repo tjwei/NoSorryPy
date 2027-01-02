@@ -355,7 +355,7 @@ RT = {
     "set_slice": ([OBJ, INT, INT, INT, INT, OBJ], NONE, True),   # null deletes
     "binop": ([INT, OBJ, OBJ], OBJ, True), "rich": ([OBJ, OBJ, INT], BOOL, True), "contains": ([OBJ, OBJ], BOOL, True), "truth": ([OBJ], BOOL, True),
     "format": ([OBJ, STR], STR, True),
-    "extend": ([OBJ, OBJ], NONE, True), "list_del": ([OBJ, INT], NONE, True),
+    "extend": ([OBJ, OBJ], NONE, True), "list_del": ([OBJ, INT], NONE, True), "list_gone": ([OBJ, INT], NONE, True), "list_front": ([OBJ, INT], NONE, True),
     "list_insert": ([OBJ, INT], INT, True),          # the place of the new item, which the caller must fill at once
     "list_find": ([OBJ, OBJ, INT], INT, True),       # position of an object; 0: -1 if there is none, 1: ValueError of index(), 2: of remove()
     "list_count": ([OBJ, OBJ], INT, True), "find_int": ([OBJ, INT], INT, False), "find_float": ([OBJ, FLOAT], INT, False),
@@ -384,7 +384,7 @@ RT = {
     "isa": ([OBJ, OBJ, INT], BOOL, False), "mismatch": ([], OBJ, False), "settle": ([INT], OBJ, False), "unfit": ([], INT, False), "defer": ([OBJ], NONE, False), "late": ([], OBJ, False), "rank": ([OBJ, INT], INT, False), "nested": ([], INT, False),   # see rt_obj.c; settle(1): the mark for "Python must do it" if a number did not fit, else null
     # objects of any type; null: nothing there, or delete it
     "obj_lin": ([INT, OBJ, OBJ, OBJ, OBJ], OBJ, True),     # a*b + c*d, or - (1); null stands for 1
-    "ordinary": ([OBJ, INT], OBJ, True), "obj_op": ([INT, OBJ, OBJ], OBJ, True), "obj_un": ([INT, OBJ], OBJ, True), "obj_cmp": ([OBJ, OBJ, INT], OBJ, True), "obj_attr": ([OBJ, STR], OBJ, True), "obj_import": ([OBJ, OBJ, INT, OBJ], OBJ, True), "obj_import_from": ([OBJ, OBJ], OBJ, True), "obj_global": ([OBJ, STR], OBJ, True), "cell_new": ([OBJ], OBJ, True), "cell_get": ([OBJ, STR], OBJ, True), "cell_set": ([OBJ, OBJ], NONE, False), "obj_setattr": ([OBJ, STR, OBJ], NONE, True),
+    "ordinary": ([OBJ, INT], OBJ, True), "made": ([OBJ, OBJ, OBJ], OBJ, True), "made_end": ([OBJ], NONE, False), "obj_op": ([INT, OBJ, OBJ], OBJ, True), "obj_un": ([INT, OBJ], OBJ, True), "obj_cmp": ([OBJ, OBJ, INT], OBJ, True), "obj_attr": ([OBJ, STR], OBJ, True), "obj_import": ([OBJ, OBJ, INT, OBJ], OBJ, True), "obj_import_from": ([OBJ, OBJ], OBJ, True), "obj_global": ([OBJ, STR], OBJ, True), "cell_new": ([OBJ], OBJ, True), "cell_get": ([OBJ, STR], OBJ, True), "cell_set": ([OBJ, OBJ], NONE, False), "obj_setattr": ([OBJ, STR, OBJ], NONE, True),
     "obj_item": ([OBJ, OBJ], OBJ, True), "obj_setitem": ([OBJ, OBJ, OBJ], NONE, True), "obj_slice": ([OBJ, OBJ, OBJ], OBJ, True), "obj_len": ([OBJ], INT, True), "slice_at": ([OBJ, INT], INT, True), "rand_ok": ([OBJ, OBJ, INT, INT, INT], BOOL, False), "obj_rand": ([OBJ, OBJ, INT, INT, INT], INT, True), "obj_randf": ([OBJ, OBJ, INT], FLOAT, True), "obj_int": ([OBJ], INT, True),
     "obj_float": ([OBJ], FLOAT, True), "obj_iter": ([OBJ], OBJ, True), "obj_next": ([OBJ], OBJ, True), "obj_unpack": ([OBJ, INT], OBJ, True), "obj_unpack_rest": ([OBJ, INT, INT], OBJ, True),
     # generators: the value sent, if nothing was thrown; is the code out of date?  what Python made for the rest; the result; the next item for `yield from`, or null, and then its result

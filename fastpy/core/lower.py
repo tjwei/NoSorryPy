@@ -230,6 +230,10 @@ class Lower:
                 self.emit("rt", [Const(plain_name(self.sig.name), CSTR), Const(self.m.file, CSTR), self.load("$line")], mode="traceback")
             for x in self.owning:
                 self.emit("release", [self.load(x)])
+            if "$made" in f.locals:                  # its lists become ordinary ones, now that no variable holds them
+                if ret:
+                    self.emit("rt", [self.load("$made")], mode="made_end")
+                self.emit("release", [self.load("$made")])
             b.term = Instr("reterr", []) if not ret else Instr("ret", [self.load(x) for x in self.parts("$ret")] if f.ret != NONE else [NIL])
         self.close()
 
@@ -1091,9 +1095,19 @@ class Lower:
             return None if v is None or not -2**63 <= -v < 2**63 else -v
 
     # ---- statements
+    def emptied(self, s):
+        """An item of a deque that has been taken out, see queues.py: numbers may stay."""
+        t = s.body[0].targets[0]
+        if plain_list(self.ty(t.value)):
+            with self.scope():
+                self.rt("list_gone", self.expr(t.value), self.to(t.slice, INT))
+
     def body(self, body):
         for s in body:
             self.line = s.lineno
+            if getattr(s, "fp_gone", False):
+                self.emptied(s)
+                continue
             self.start(s)
             getattr(self, "s_" + type(s).__name__)(s)
             if isinstance(s, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr)):
@@ -1835,6 +1849,9 @@ class Lower:
         self.cur.term = Instr("unreachable", [])
 
     def s_Delete(self, s):
+        if getattr(s, "fp_front", False) and is_list(self.ty(s.targets[0].value)):           # see queues.py
+            with self.scope():
+                return self.rt("list_front", self.expr(s.targets[0].value), self.to(s.targets[0].slice.upper, INT)) and None
         for t in [x for t in s.targets for x in (t.elts if isinstance(t, (ast.Tuple, ast.List)) else [t])]:
             if isinstance(t, ast.Name):
                 self.chkset(t.id)
@@ -2974,6 +2991,8 @@ class Lower:
         return self.emit("fneg", [v], FLOAT) if v.ty == FLOAT else self.emit("isub", [ZERO, v], INT, "trap", self.err())
 
     def e_BinOp(self, e):
+        if getattr(e, "fp_fits", False) and self.ty(e.left) == self.ty(e.right) == INT:            # places in a deque, see queues.py
+            return self.emit(IBIN[type(e.op)], [self.expr(e.left), self.expr(e.right)], INT, "nowrap")
         if self.ty(e) == INT:
             c, o = self.const(e.right), type(e.op)
             if o is ast.BitAnd and c is None and self.const(e.left) is not None and self.const(e.left) >= 0:
@@ -4241,6 +4260,16 @@ class Lower:
             self.store(self.kept[id(e)], v)
         return v
 
+    def c_made(self, e, _):
+        """defaultdict(int, d) out of the dict that stood for it, see defaults.py"""
+        *how, d = e.args
+        d = self.cast(self.expr(d), OBJ)
+        r = self.make("made", self.konst(("collections", "defaultdict" if how else "Counter")), self.box(self.to(how[0], ANY)) if how else Const(None, OBJ), d, ty=ANY)
+        if how:
+            self.f.locals["$made"] = OBJ             # (see finish)
+            self.store("$made", self.take(self.cast(r, OBJ)))
+        return r
+
     def c_nothing(self, e):
         for a in e.args:
             self.expr(a)
@@ -4525,7 +4554,10 @@ class Lower:
         return self.finish_result(r)
 
     def m_dict_setdefault(self, e, l):
-        k, d = self.exprs(e.args, l.ty[1:])
+        new = e.args[1]                              # [], {}, set(): made when it is needed, nobody sees the others
+        late = isinstance(new, ast.List) and not new.elts or isinstance(new, ast.Dict) and not new.values \
+            or isinstance(new, ast.Call) and not new.args and not new.keywords and self.m.calls.get(id(new)) == ("builtin", "set")
+        k, d = (self.to(e.args[0], l.ty[1]), None) if late else self.exprs(e.args, l.ty[1:])
         k = self.key(l, k)
         found, value = self.dict_find(l, k)
         r, a, b, end = self.result(l.ty[2]), self.block("found"), self.block("default"), self.block("got")
@@ -4536,6 +4568,7 @@ class Lower:
         self.br(end)
         self.cur = b
         with self.scope():
+            d = self.pin(self.to(new, l.ty[2])) if late else d
             v = Boxed(self.box(d), d.ty) if is_tuple(d.ty) else d
             self.dict_put(l, k, self.borrow(v))
             self.put(r, v)
@@ -4996,9 +5029,11 @@ class Entry(Lower):
             r = self.call(sig, vals)
             if not sig.gen:                          # (else generators.py puts it there)
                 r = self.conv(r, sig.ret)
-                if m.exact and native_storage(sig.ret):
-                    r = self.ordinary(r)
                 self.store("$ret", self.take(self.cast(self.box(r), OBJ)))
+        if m.exact and not sig.gen and native_storage(sig.ret):           # ordinary lists and dicts, now that nothing here holds them any more
+            old = self.load("$ret")
+            self.store("$ret", self.rt("ordinary", old, I(1)))
+            self.emit("release", [old])
         self.br(self.exit)
         for b in (self.exit, bad, wrong):
             self.f.blocks.append(b)
@@ -5011,13 +5046,6 @@ class Entry(Lower):
                 self.store("$ret", self.rt("mismatch"))
             b.term = Instr("ret", [self.rt("settle", I(m.soft and m.exact))] if b is bad else [self.load("$ret")])
         self.close()
-
-    def ordinary(self, v):
-        """The result v with ordinary lists and dicts"""
-        if is_tuple(v.ty):
-            v = self.split(v)
-            return Tup([self.ordinary(x) for x in v.items], v.ty)
-        return self.cast(self.make("ordinary", self.cast(v, OBJ), I(1)), v.ty) if native_storage(v.ty) else v
 
     def whole(self, v):
         """Tests everything in the tuple, before the function starts."""

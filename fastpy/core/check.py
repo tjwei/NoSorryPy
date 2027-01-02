@@ -1391,6 +1391,11 @@ class Checker:
     def block(self, body):
         old = self.facts
         for k, s in enumerate(body):
+            if getattr(s, "fp_gone", False):         # see queues.py
+                t = s.body[0].targets[0]
+                if (self.expr(t.slice, INT), is_list(self.expr(t.value)))[1] is False:
+                    self.err("unsupported", s, "this deque is not a list")
+                continue
             f = getattr(self, "s_" + type(s).__name__, None)
             if f is None:
                 self.err("unsupported", s, f"'{type(s).__name__.lower()}' statements are not supported yet")
@@ -2314,7 +2319,7 @@ class Checker:
         o = type(op).__name__
         a, b = self.plain(a), self.plain(b)
         self.m.calls.pop(id(e), None)
-        if ANY in (a, b) or self.big and {a, b} <= {INT, BOOL} or self.all and self.m.ok(a, ANY) and self.m.ok(b, ANY):
+        if ANY in (a, b) or not (getattr(e, "fp_fits", False) and a == b == INT) and (self.big and {a, b} <= {INT, BOOL} or self.all and self.m.ok(a, ANY) and self.m.ok(b, ANY)):
             return self.generic(a, b, e)
         if head(a) == "obj" and self.unfit(a, DUNDER[type(op)], b) or self.m.soft and head(b) == "obj" and head(a) != "obj":
             return self.generic(a, b, e)
@@ -2842,6 +2847,11 @@ class Checker:
     # ---- calls
     def e_Call(self, e, want):
         f = e.func
+        if getattr(e, "fp_made", False):             # see defaults.py
+            for a in e.args[:-1]:
+                self.expr(a, ANY)
+            self.m.calls[id(e)] = "made", None
+            return ANY if self.expr(e.args[-1]) else None
         if any(isinstance(a, ast.Starred) for a in e.args) or any(k.arg is None for k in e.keywords):
             return self.spread(e, want)
         if isinstance(f, ast.Name) and "'" in f.id and f.id in getattr(self.sig.node, "fp_helpers", ()):       # see inner.py

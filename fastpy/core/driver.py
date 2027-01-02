@@ -8,7 +8,7 @@ import os
 import sys
 import types
 
-from . import apart, assume, bare, blind, borrow, empty, exact, frames, free, fuse, generators, hand, ir, keys, once, parallel, passes, push, records, region, resume, stack, twin
+from . import apart, assume, bare, blind, borrow, defaults, empty, exact, frames, free, fuse, generators, hand, ir, keys, once, parallel, passes, push, records, region, resume, stack, twin
 from .check import MODULE, Diag, Module, Sig
 from .lower import Entry, Lower
 from ..theorems import rules as theorems
@@ -119,10 +119,13 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
     except SyntaxError as e:
         return None, [Diag("syntax", e.lineno or 1, (e.offset or 1) - 1, e.msg, file=file)], None
     keys.simplify(tree)
+    tree, methods, defaulted = defaults.simplify(tree, kw.get("values"), methods)
     if kw.get("exact") and not meaning:
         from . import inner
         tree = inner.transform(tree, file, kw.get("chosen"), kw.get("values"), methods)
     m = Module(tree, file, **kw)
+    m.watched |= {x for x in defaulted if "." not in x}
+    m.outside |= {("collections", x.partition(".")[2]) for x in defaulted if "." in x}
     wanted = {k: n for k, n in assume.functions(tree) if getattr(n, "fp_goals", None)} if not meaning else {}
     for k, n in assume.functions(tree):
         for line, code, why in getattr(n, "fp_bad", ()) if k in m.funcs else ():
@@ -353,6 +356,9 @@ def objects(table, classes=None):
             f, _, p = x.partition(" ")
             x = defaults_of(classes[f])[p]
             rt.pin(x)
+        elif what == "collections":
+            import collections
+            x = getattr(collections, x)
         elif what == "unguess":
             def x(g=classes):
                 from ..engine import Unit

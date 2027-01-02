@@ -223,7 +223,61 @@ print(total(1000), points(2))
 - Left to Python: classes with an `__eq__`, `__hash__`, `__getitem__` … of their own, `collections.namedtuple(...)`, and classes of other modules.
 - A `Point` and a `tuple[int, float]` are different types, as Python shows them differently. They can be compared.
 
-`defaultdict`, `Counter` and `deque` are not yet native types. They work, at the speed of Python.
+`defaultdict` in a function is as fast as a dict:
+
+```python
+from collections import defaultdict
+from fastpy import native
+
+@native
+def positions(words: list[str]):
+    d: defaultdict[str, list[int]] = defaultdict(list)
+    for k, w in enumerate(words): d[w].append(k)
+    return d
+
+print(positions(["a", "b", "a"]))
+```
+
+```text
+defaultdict(<class 'list'>, {'a': [0, 2], 'b': [1]})
+```
+
+- The function may use `d[k]`, `in`, `len`, loops, and the methods of a dict, and may return `d`. The factory is `int`, `float`, `str`, `bool`, `list`, `set`, `dict`, `tuple` or a `lambda` with a constant.
+- Left to Python: a `defaultdict` that is a parameter or is given to another function, kept in an object, or used by an inner function.
+
+`deque` in a function is fast as a queue or a stack:
+
+```python
+from collections import deque
+from fastpy import native
+
+@native
+def steps(n: int) -> int:
+    seen = [[False] * n for _ in range(n)]
+    q: deque[tuple[int, int, int]] = deque([(0, 0, 0)])
+    d = 0
+    while q:
+        x, y, d = q.popleft()
+        for a, b in ((x + 1, y), (x, y + 1)):
+            if a < n and b < n and not seen[a][b]:
+                seen[a][b] = True
+                q.append((a, b, d + 1))
+    return d
+
+print(steps(50))
+```
+
+```text
+98
+```
+
+- `append`, `extend`, `popleft`, `pop`, `clear`, `len`, `in`, loops, and `while q:`. Write `x = q.popleft()` as a statement of its own.
+- Left to Python: `maxlen`, `appendleft`, `rotate`, `q[i]`, and a `deque` that leaves the function.
+
+`Counter` is treated like `defaultdict(int)`:
+
+- `c[k] += n`, `c[k]`, the methods of a dict, `most_common`, `total`, `elements`, and `Counter(x for ...)`.
+- Left to Python: `Counter(xs)` with a variable, `update`, and arithmetic with counters.
 
 ## Syntax
 

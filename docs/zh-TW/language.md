@@ -223,7 +223,61 @@ print(total(1000), points(2))
 - 留給 Python：自己定義了 `__eq__`、`__hash__`、`__getitem__` 等的類別、`collections.namedtuple(...)`，以及其他模組的類別。
 - `Point` 與 `tuple[int, float]` 是不同的型別，因為 Python 印出來不同。兩者可以互相比較。
 
-`defaultdict`、`Counter`、`deque` 還不是原生型別，可以使用，速度與 Python 相同。
+函數裡的 `defaultdict` 和 dict 一樣快：
+
+```python
+from collections import defaultdict
+from fastpy import native
+
+@native
+def positions(words: list[str]):
+    d: defaultdict[str, list[int]] = defaultdict(list)
+    for k, w in enumerate(words): d[w].append(k)
+    return d
+
+print(positions(["a", "b", "a"]))
+```
+
+```text
+defaultdict(<class 'list'>, {'a': [0, 2], 'b': [1]})
+```
+
+- 函數可以使用 `d[k]`、`in`、`len`、迴圈和 dict 的方法，也可以回傳 `d`。工廠函數可以是 `int`、`float`、`str`、`bool`、`list`、`set`、`dict`、`tuple`，或內容是常數的 `lambda`。
+- 以下由 Python 執行：`defaultdict` 是參數、傳給其他函數、存進物件，或被內部函數使用。
+
+函數裡的 `deque` 當作佇列或堆疊使用時很快：
+
+```python
+from collections import deque
+from fastpy import native
+
+@native
+def steps(n: int) -> int:
+    seen = [[False] * n for _ in range(n)]
+    q: deque[tuple[int, int, int]] = deque([(0, 0, 0)])
+    d = 0
+    while q:
+        x, y, d = q.popleft()
+        for a, b in ((x + 1, y), (x, y + 1)):
+            if a < n and b < n and not seen[a][b]:
+                seen[a][b] = True
+                q.append((a, b, d + 1))
+    return d
+
+print(steps(50))
+```
+
+```text
+98
+```
+
+- 可以使用 `append`、`extend`、`popleft`、`pop`、`clear`、`len`、`in`、迴圈和 `while q:`。請把 `x = q.popleft()` 寫成獨立的一行。
+- 以下由 Python 執行：`maxlen`、`appendleft`、`rotate`、`q[i]`，以及會離開函數的 `deque`。
+
+`Counter` 的處理方式和 `defaultdict(int)` 相同：
+
+- 可以使用 `c[k] += n`、`c[k]`、dict 的方法、`most_common`、`total`、`elements`，以及 `Counter(x for ...)`。
+- 以下由 Python 執行：參數是變數的 `Counter(xs)`、`update`，以及計數器之間的運算。
 
 ## 語法
 

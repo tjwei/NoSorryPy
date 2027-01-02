@@ -52,6 +52,11 @@ static Ro n_format(PyObject*o,PyObject*spec){ return ro(PyObject_Format(o,spec))
 static i64 n_extend(PyObject*l,PyObject*it){ return RT->list_extend(l,it,0)!=0; }
 static int pl_grow(PyListObject*l){ Py_ssize_t c=l->allocated<4?8:l->allocated+(l->allocated>>1); PyObject**p=PyMem_Realloc(l->ob_item,(size_t)c*sizeof*p); if(!p){ PyErr_NoMemory(); return -1; } l->ob_item=p; l->allocated=c; return 0; }
 static Ro pl_new(i64 cap){ PyObject*l=PyList_New(0); if(l&&cap){ PyObject**p=PyMem_Malloc((size_t)cap*sizeof*p); if(!p){ Py_DECREF(l); PyErr_NoMemory(); return BAD(Ro); } ((PyListObject*)l)->ob_item=p; ((PyListObject*)l)->allocated=cap; } return ro(l); }
+/* the item i, of which there is always one, goes: see queues.py */
+static i64 n_list_gone(PyObject*l,i64 i){ PyObject**p=&((PyListObject*)l)->ob_item[i],*o=*p; *p=Py_None; Py_XDECREF(o); return 0; }
+/* the first n items go, of which there are so many */
+static i64 n_list_front(PyObject*o,i64 n){ NList*l=(NList*)o; if(IS_PL(o)||l->dt!='i'&&l->dt!='d') return PySequence_DelSlice(o,0,n)!=0;
+    memmove(l->data,(char*)l->data+8*n,(size_t)(l->n-n)*8); l->n-=n; return 0; }
 static i64 n_list_del(PyObject*l,i64 i){ if(IS_PL(l)) return PyList_SetSlice(l,i,i+1,NULL)!=0; RT->nl_close((NList*)l,i); return 0; }
 /* makes room for an item and returns its place, which the caller fills at once */
 static Ri n_list_insert(PyObject*o,i64 i){ if(!IS_PL(o)){ i=RT->nl_gap((NList*)o,i); return (Ri){i<0,i}; }
@@ -281,19 +286,79 @@ static Ro n_obj_import_from(PyObject*m,PyObject*name){ return ro(_PyEval_ImportF
 /* variables that inner functions use as well (inner.py) */
 static PyObject*cell_value(PyObject*c,PyObject*name){ PyObject*v=PyCell_Get(c); if(!v&&!PyErr_Occurred()) PyErr_Format(PyExc_UnboundLocalError,"cannot access local variable '%U' where it is not associated with a value",name); return v; }
 /* a name of the module or a builtin, looked up as Python does */
-/* A result of a function for Python code: lists and dicts with native storage that nobody else has become ordinary ones.  o: borrowed, `mine` of its references go away. */
-static PyObject*ordinary(PyObject*o,Py_ssize_t mine){
-    if(Py_REFCNT(o)>mine) return Py_NewRef(o);
-    if(RT_IS_NLIST(o)) return PySequence_List(o);
-    if(Py_TYPE(o)->tp_name&&!strncmp(Py_TYPE(o)->tp_name,"fastpy.ndict",12)){ PyObject*d=PyObject_CallOneArg((PyObject*)&PyDict_Type,o); if(!d) return NULL; o=d; }
-    else if(PyList_CheckExact(o)||PyTuple_CheckExact(o)||PyDict_CheckExact(o)) Py_INCREF(o); else return Py_NewRef(o);
-    if(PyDict_CheckExact(o)){ Py_ssize_t i=0; PyObject*k,*v; while(PyDict_Next(o,&i,&k,&v)){ PyObject*w=ordinary(v,1); if(!w||w!=v&&PyDict_SetItem(o,k,w)){ Py_XDECREF(w); Py_DECREF(o); return NULL; } Py_DECREF(w); } return o; }
-    for(Py_ssize_t i=0,n=Py_SIZE(o);i<n;i++){ PyObject**at=PyList_CheckExact(o)?&((PyListObject*)o)->ob_item[i]:&((PyTupleObject*)o)->ob_item[i],*v=*at,*w;
-        if(!v) continue;
-        if(!(w=ordinary(v,1))){ Py_DECREF(o); return NULL; }
+/* A result for Python code: the lists and dicts with native storage in it become ordinary ones, the same one twice stays the same one.  Those that somebody else holds as well (a field
+   of an object, a caller) stay as they are, with all that is in them: who holds them would not see the changes of the other.  To know that, the references from inside are counted. */
+typedef struct { PyObject*o,*new; Py_ssize_t n; char kept; } Seen;
+typedef struct { Seen*t; size_t used,mask; int native,bad; } Seens;
+#define IS_NDICT(o) (Py_TYPE(o)->tp_name&&!strncmp(Py_TYPE(o)->tp_name,"fastpy.ndict",12))
+static PyObject*default_type;
+static int holder(PyObject*o){ return PyList_CheckExact(o)||PyTuple_Check(o)||PyDict_CheckExact(o)||(PyObject*)Py_TYPE(o)==default_type||RT_IS_NLIST(o)||IS_NDICT(o); }
+static Seen*seen(Seens*s,PyObject*o,int add){
+    if(add&&3*(s->used+1)>2*(s->t?s->mask+1:0)){ size_t z=s->t?4*(s->mask+1):64; Seen*t=PyMem_Calloc(z,sizeof(Seen)); if(!t){ s->bad=1; return NULL; }
+        if(s->t) for(size_t i=0;i<=s->mask;i++) if(s->t[i].o){ size_t k=((uintptr_t)s->t[i].o>>4)*0x9E3779B1u&(z-1); while(t[k].o) k=(k+1)&(z-1); t[k]=s->t[i]; }
+        PyMem_Free(s->t); s->t=t; s->mask=z-1; }
+    if(!s->t) return NULL;
+    size_t k=((uintptr_t)o>>4)*0x9E3779B1u&s->mask; while(s->t[k].o&&s->t[k].o!=o) k=(k+1)&s->mask;
+    if(!s->t[k].o){ if(!add) return NULL; s->t[k].o=o; s->used++; }
+    return &s->t[k]; }
+static void inside(Seens*s,PyObject*o,void(*f)(Seens*,PyObject*,int),int deep){
+    if(PyList_CheckExact(o)){ for(Py_ssize_t i=0;i<PyList_GET_SIZE(o);i++) f(s,PyList_GET_ITEM(o,i),deep); }
+    else if(Py_TYPE(o)==RT->nlist['O']){ for(Py_ssize_t i=0;i<((NList*)o)->n;i++) f(s,((PyObject**)((NList*)o)->data)[i],deep); }
+    else if(PyTuple_Check(o)){ for(Py_ssize_t i=0;i<PyTuple_GET_SIZE(o);i++) f(s,PyTuple_GET_ITEM(o,i),deep); }
+    else if(PyDict_Check(o)){ Py_ssize_t i=0; PyObject*k,*v; while(PyDict_Next(o,&i,&k,&v)) f(s,v,deep); }
+    else if(IS_NDICT(o)&&((NDict*)o)->vt=='O'){ NDict*d=(NDict*)o; for(Py_ssize_t i=0;i<d->nent;i++) if(d->ent[i].h!=NDEAD) f(s,d->ent[i].v.o,deep); } }
+static void count_in(Seens*s,PyObject*o,int deep){
+    if(!o||!holder(o)||s->bad) return;
+    if(deep>2000){ s->bad=1; return; }
+    if(RT_IS_NLIST(o)||IS_NDICT(o)) s->native=1;
+    if(Py_REFCNT(o)>1){ Seen*e=seen(s,o,1); if(!e||e->n++) return; }
+    inside(s,o,count_in,deep+1); }
+static void keep_in(Seens*s,PyObject*o,int deep){
+    if(!o||!holder(o)) return;
+    Seen*e=seen(s,o,0); if(e){ if(e->kept) return; e->kept=1; }
+    inside(s,o,keep_in,deep); }
+static PyObject*plain_dict(PyObject*o){                 /* of a dict with native storage: its entries */
+    NDict*d=(NDict*)o; PyObject*r=PyDict_New(); if(!r||d->kt!='i'&&d->kt!='O'||d->vt!='i'&&d->vt!='d'&&d->vt!='?'&&d->vt!='O'){ Py_XDECREF(r); return r?PyObject_CallOneArg((PyObject*)&PyDict_Type,o):NULL; }
+    for(Py_ssize_t i=0;i<d->nent;i++){ NEnt e=d->ent[i]; if(e.h==NDEAD) continue;
+        PyObject*k=d->kt=='i'?PyLong_FromLongLong(e.k.i):Py_NewRef(e.k.o),*v=d->vt=='i'?PyLong_FromLongLong(e.v.i):d->vt=='d'?PyFloat_FromDouble(e.v.d):d->vt=='?'?PyBool_FromLong(e.v.i!=0):Py_NewRef(e.v.o);
+        int bad=!k||!v||PyDict_SetItem(r,k,v); Py_XDECREF(k); Py_XDECREF(v); if(bad){ Py_DECREF(r); return NULL; } }
+    return r; }
+static PyObject*plain_list(PyObject*o){                 /* of a list with native storage */
+    NList*l=(NList*)o; Py_ssize_t n=l->n; char t=l->dt; if(t!='i'&&t!='d') return PySequence_List(o);
+    PyObject*r=PyList_New(n),*x; if(!r) return NULL;
+    for(Py_ssize_t i=0;i<n;i++){ if(!(x=t=='i'?PyLong_FromLongLong(((i64*)l->data)[i]):PyFloat_FromDouble(((f64*)l->data)[i]))){ Py_DECREF(r); return NULL; } PyList_SET_ITEM(r,i,x); }
+    return r; }
+static PyObject*convert(Seens*s,PyObject*o){            /* -> a new reference */
+    if(!holder(o)) return Py_NewRef(o);
+    Seen*e=seen(s,o,0); if(e&&e->kept) return Py_NewRef(o);
+    if(e&&e->new) return Py_NewRef(e->new);
+    PyObject*r=RT_IS_NLIST(o)?plain_list(o):IS_NDICT(o)?plain_dict(o):Py_NewRef(o); if(!r) return NULL;
+    if(e) e->new=Py_NewRef(r);
+    if(RT_IS_NLIST(o)&&Py_TYPE(o)!=RT->nlist['O']) return r;
+    if(PyDict_Check(r)){ Py_ssize_t i=0; PyObject*k,*v; while(PyDict_Next(r,&i,&k,&v)){ if(!holder(v)) continue; PyObject*w=convert(s,v); if(!w||w!=v&&PyDict_SetItem(r,k,w)){ Py_XDECREF(w); Py_DECREF(r); return NULL; } Py_DECREF(w); } return r; }
+    for(Py_ssize_t i=0,n=PyList_Check(r)?PyList_GET_SIZE(r):PyTuple_GET_SIZE(r);i<n;i++){ PyObject**at=PyList_Check(r)?&((PyListObject*)r)->ob_item[i]:&((PyTupleObject*)r)->ob_item[i],*v=*at,*w;
+        if(!v||!holder(v)) continue;
+        if(!(w=convert(s,v))){ Py_DECREF(r); return NULL; }
         *at=w; Py_DECREF(v); }
-    return o; }
+    return r; }
+/* o: borrowed, `mine` of its references go away */
+static PyObject*ordinary(PyObject*o,Py_ssize_t mine){
+    if(!holder(o)||Py_REFCNT(o)>mine) return Py_NewRef(o);
+    Seens s={0}; PyObject*r; Seen*e;
+    if(Py_REFCNT(o)>1&&(e=seen(&s,o,1))) e->n=mine;
+    if(RT_IS_NLIST(o)||IS_NDICT(o)) s.native=1;
+    inside(&s,o,count_in,0);
+    if(!s.native||s.bad) r=Py_NewRef(o);
+    else{ for(size_t i=0;s.t&&i<=s.mask;i++) if(s.t[i].o&&s.t[i].n<Py_REFCNT(s.t[i].o)) keep_in(&s,s.t[i].o,0);
+        r=convert(&s,o); }
+    for(size_t i=0;s.t&&i<=s.mask;i++) Py_XDECREF(s.t[i].new);
+    PyMem_Free(s.t); return r; }
 static Ro n_ordinary(PyObject*o,i64 mine){ return ro(ordinary(o,mine)); }
+/* defaultdict(how, d), see defaults.py.  Its lists may have native storage until the function has let its variables go: then made_end. */
+static Ro n_made(PyObject*type,PyObject*how,PyObject*d){ if(how) default_type=type; PyObject*r=how?PyObject_CallOneArg(type,how):PyObject_CallNoArgs(type),*p=NULL; if(!r) return ro(NULL);
+    if(PyDict_CheckExact(d)?PyDict_Merge(r,d,1):!(p=plain_dict(d))||PyDict_Merge(r,p,1)) Py_CLEAR(r);
+    Py_XDECREF(p); return ro(r); }
+static void n_made_end(PyObject*o){ if(!o) return; PyObject*e=PyErr_GetRaisedException(); Py_XDECREF(ordinary(o,Py_REFCNT(o))); PyErr_SetRaisedException(e); }
 static Ro n_obj_global(PyObject*g,PyObject*name){ PyObject*v=NULL; if(PyDict_GetItemRef(g,name,&v)) return ro(v);
     PyObject*b=PyDict_GetItemString(g,"__builtins__"); if(b&&PyModule_Check(b)) b=PyModule_GetDict(b); if(!b) b=PyEval_GetBuiltins();
     if(PyMapping_GetOptionalItem(b,name,&v)==0) PyErr_Format(PyExc_NameError,"name '%U' is not defined",name);
@@ -529,7 +594,7 @@ static void n_exc_clear(void){ PyErr_Clear(); fp_unfit=0; }
 static i64 n_enter(PyObject*,i64); static i64 n_leave(i64); static i64 n_code_at(PyObject*); static void n_traceback_at(const char*,const char*,i64,i64);
 #define OBJECTS(F) F(gil_give) F(o_chr) F(o_char) F(o_str_int) F(o_str_float) F(o_str_obj) F(o_repr) F(o_str_cat) F(o_str_cmp) F(o_str_has) F(o_char_in) F(o_str_int_) F(o_str_float_) F(o_ord) F(o_slice) F(o_binop) F(o_format) F(o_list_del) F(o_list_insert) F(o_list_find) F(o_list_count) F(o_sort) F(o_sort_by) F(o_heap) F(o_to_list) F(o_reverse) F(o_concat) \
     F(s_copy) F(s_union) F(s_intersection) F(s_difference) F(s_symmetric_difference) F(s_issubset) F(s_issuperset) F(s_isdisjoint) F(s_clear) F(s_update) F(s_intersection_update) F(s_difference_update) F(s_symmetric_difference_update) F(s_isalpha) F(s_isdecimal) F(s_isdigit) F(s_isnumeric) F(s_isalnum) F(s_isspace) F(s_isprintable) F(s_isascii) F(s_isupper) F(s_islower) F(s_istitle) F(s_isidentifier) F(s_lower) F(s_upper) F(s_swapcase) F(s_title) F(s_capitalize) F(s_casefold) F(s_find) F(s_rfind) F(s_index) F(s_rindex) F(s_count) F(s_startswith) F(s_endswith) F(s_removeprefix) F(s_removesuffix) F(s_strip) F(s_lstrip) F(s_rstrip) F(s_split) F(s_rsplit) F(s_splitlines) F(s_partition) F(s_rpartition) F(s_replace) F(s_ljust) F(s_rjust) F(s_center) F(s_zfill) F(s_join) F(s_encode) F(o_set_slice) F(o_set_part) F(o_slice_two) F(o_set_two) F(y_find) F(y_rfind) F(y_index) F(y_rindex) F(y_count) F(y_startswith) F(y_endswith) F(y_strip) F(y_lstrip) F(y_rstrip) F(y_split) F(y_rsplit) F(y_replace) F(y_join) F(y_lower) F(y_upper) F(y_decode) F(y_hex) F(bytes_has) F(byte_in) F(bytes_of) F(o_bytes_has) F(o_byte_in) F(o_bytes_of) \
-    F(o_list_new) F(o_list_repeat) F(o_list_grow) F(o_pop) F(o_extend) F(o_new) F(o_drop) F(o_deep) F(o_mark) F(o_back) F(o_dict_new) F(o_dict_clear) F(o_dict_copy) F(o_dict_update) F(o_nd_find) F(o_nd_add_i) F(o_nd_add) F(o_nd_del_i) F(o_dict_del) F(o_set_new) F(o_set_add) F(o_set_has) F(o_set_del) F(o_set_next) F(o_rich) F(o_set_pop) F(o_set_len) F(o_frozen_new) F(o_fs_op) F(o_fs_cmp) F(o_fs_len) F(o_fs_least) F(o_fs_has) F(o_fs_next) F(o_fs_fill) F(o_pd_key) F(o_pd_get) F(o_pd_set) F(o_pd_next) F(o_pd_val) F(o_dict_keys) F(o_set_copy) F(o_box_int) F(o_box_float) F(o_box_bool) F(o_unbox_int) F(o_unbox_float) F(o_unbox_bool) F(o_tuple) F(o_take) F(o_view) F(enter) F(leave) F(code_at) F(traceback_at) F(obj_import) F(obj_import_from) F(obj_global) F(ordinary) F(slice_at) F(cell_new) F(cell_get) F(cell_set) F(shared) F(obj_unpack_rest) F(pack) F(whole) F(named) F(stands) F(item_or) F(rest_resume) F(rest_call) F(lift) F(lend) F(mend) F(now) F(unstack) F(expect) F(exc_clear) F(gen_new) F(obj_sent) F(stale) F(gen_rest) F(gen_end) F(obj_yf) F(obj_yf_end) F(obj_op) F(obj_lin) F(obj_un) F(obj_cmp) F(obj_attr) F(obj_setattr) F(obj_item) F(obj_setitem) F(obj_slice) F(obj_len) F(rand_ok) F(obj_rand) F(obj_randf) F(obj_int) F(obj_float) F(obj_iter) F(obj_next) F(obj_unpack) \
+    F(o_list_new) F(o_list_repeat) F(o_list_grow) F(o_pop) F(o_extend) F(o_new) F(o_drop) F(o_deep) F(o_mark) F(o_back) F(o_dict_new) F(o_dict_clear) F(o_dict_copy) F(o_dict_update) F(o_nd_find) F(o_nd_add_i) F(o_nd_add) F(o_nd_del_i) F(o_dict_del) F(o_set_new) F(o_set_add) F(o_set_has) F(o_set_del) F(o_set_next) F(o_rich) F(o_set_pop) F(o_set_len) F(o_frozen_new) F(o_fs_op) F(o_fs_cmp) F(o_fs_len) F(o_fs_least) F(o_fs_has) F(o_fs_next) F(o_fs_fill) F(o_pd_key) F(o_pd_get) F(o_pd_set) F(o_pd_next) F(o_pd_val) F(o_dict_keys) F(o_set_copy) F(o_box_int) F(o_box_float) F(o_box_bool) F(o_unbox_int) F(o_unbox_float) F(o_unbox_bool) F(o_tuple) F(o_take) F(o_view) F(enter) F(leave) F(code_at) F(traceback_at) F(obj_import) F(obj_import_from) F(obj_global) F(ordinary) F(made) F(made_end) F(list_gone) F(list_front) F(slice_at) F(cell_new) F(cell_get) F(cell_set) F(shared) F(obj_unpack_rest) F(pack) F(whole) F(named) F(stands) F(item_or) F(rest_resume) F(rest_call) F(lift) F(lend) F(mend) F(now) F(unstack) F(expect) F(exc_clear) F(gen_new) F(obj_sent) F(stale) F(gen_rest) F(gen_end) F(obj_yf) F(obj_yf_end) F(obj_op) F(obj_lin) F(obj_un) F(obj_cmp) F(obj_attr) F(obj_setattr) F(obj_item) F(obj_setitem) F(obj_slice) F(obj_len) F(rand_ok) F(obj_rand) F(obj_randf) F(obj_int) F(obj_float) F(obj_iter) F(obj_next) F(obj_unpack) \
     F(with_exit) F(with_enter) F(with_leave) F(call_kw) F(method_kw) F(call_star) F(star_part) F(gave_up) F(exc_catch) F(exc_handled) F(exc_handle) F(exc_match) F(exc_again) F(exc_same) F(exc_raise) F(char) F(chr) F(str_int) F(str_float) F(str_obj) F(repr) F(str_cat) F(str_eq) F(str_cmp) F(bytes_cmp) F(str_has) F(char_in) F(str_int_) F(str_float_) F(ord) \
     F(slice) F(sort_by) F(slice_two) F(set_two) F(set_part) F(set_slice) F(binop) F(rich) F(tuple_of) F(arr_make) F(unguess) F(gen_waits) F(epoch) F(stuck) F(given) F(class_attr) F(has_attr) F(contains) F(truth) F(format) F(extend) F(list_del) F(list_insert) F(list_find) F(list_count) F(find_int) F(find_float) F(sort) F(heap) F(to_list) F(reverse) \
     F(dict_new) F(dict_clear) F(dict_copy) F(dict_keys) F(nd_find) F(nd_add_i) F(nd_add) F(nd_del_i) F(dict_del) F(dict_update) F(pd_get) F(pd_set) F(gv_get) F(gv_set_i) F(gv_set_f) F(set_has_i) F(set_add_i) F(pd_next) F(pd_key) F(pd_val) F(key_error) F(key_error_i) \

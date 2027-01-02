@@ -966,6 +966,8 @@ class Infer:
     def body(self, stmts):
         old = self.sure
         for k, s in enumerate(stmts):
+            if getattr(s, "fp_gone", False):
+                continue
             if isinstance(s, ast.Assign):
                 v = self.ev(s.value)
                 for t in s.targets:
