@@ -65,6 +65,7 @@
 | `FASTPY_ASSUME="f: n > 0; g: k < 9"` | 前提，不用改檔案 |
 | `FASTPY_CACHE=目錄` | 編譯結果的位置；預設 `~/.cache/fastpy`，在下載的原始碼裡是 `.cache` |
 | `FASTPY_CACHE_MB=1000` | 超過這個大小時，刪除最久沒用到的 |
+| `FASTPY_NOTES=off` | 不記住哪些函數無法編譯，每個行程都重新確認 |
 | `FASTPY_HINTS=目錄` | [另外存放的型別](running-programs.md#把型別放在另外的檔案) |
 | `FASTPY_SKIP=a,b`／`FASTPY_ONLY=a,b` | 搭配 `core run`：不編譯這些套件／只編譯這些 |
 | `FASTPY_STRICT=1` | 編譯器本身失敗時當成錯誤，不只是警告 |

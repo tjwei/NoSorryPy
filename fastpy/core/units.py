@@ -6,7 +6,7 @@ import time
 import warnings
 
 import fastpy
-from .._build import CACHE
+from .._build import CACHE, used
 from . import driver
 from ..bridge import looks
 from .buffers import CPU, NAMES
@@ -14,6 +14,7 @@ from .buffers import CPU, NAMES
 stats = {"compiles": 0, "seconds": 0.0, "functions": 0}
 _code = []                                           # machine code stays loaded
 STRICT = bool(os.environ.get("FASTPY_STRICT"))        # for tests: a mistake of the compiler itself is an error
+NOTES = os.environ.get("FASTPY_NOTES") != "off"
 why = {}                                             # name of a function -> why it was left to the older compiler
 
 
@@ -76,6 +77,48 @@ def failed(left, make, e):
     return out
 
 
+_version = None
+
+
+def hint_file(tree, *more):
+    """Where it is written down which functions of this source could not be compiled the last time.  To find that out takes several rounds of the whole analysis.
+    It is only a hint: whatever it says, what is compiled then has passed every test, and Python runs the rest; a wrong one costs speed, nothing else."""
+    global _version
+    import hashlib
+    import sys
+    if _version is None:
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        _version = repr([(f.path, f.stat().st_size, f.stat().st_mtime_ns) for d in ("", "core", "theorems") for f in sorted(os.scandir(os.path.join(here, d)), key=lambda f: f.name) if f.name.endswith((".py", ".c", ".h", ".lean"))])
+    env = sorted((k, v) for k, v in os.environ.items() if k.startswith("FASTPY_") and k not in ("FASTPY_CACHE", "FASTPY_VERBOSE", "FASTPY_STRICT"))
+    return os.path.join(CACHE, "core", "h" + hashlib.sha256("\0".join([_version, sys.version, ast.dump(tree, include_attributes=False), repr((env, more))]).encode("utf-8", "surrogatepass")).hexdigest()[:32])
+
+
+def hint(path):
+    """-> {function: why it is left to Python}, {function: 1 or 2, see Checker.big}"""
+    import json
+    try:
+        with open(path, encoding="utf-8") as f:
+            drop, boxed = json.load(f)
+        if all(type(x) is str for x in drop.values()) and all(x in (1, 2) for x in boxed.values()):
+            used(path)
+            return drop, boxed
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return {}, {}
+
+
+def note_hint(path, drop, boxed):
+    import json
+    tmp = f"{path}.{os.urandom(6).hex()}"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump([drop, boxed], f)
+        os.replace(tmp, path)
+    except OSError:                                  # a cache that cannot be written
+        pass
+
+
 def compile_(unit, rt):
     """Compiles what it can and sets the entries."""
     from .. import engine
@@ -95,7 +138,13 @@ def compile_(unit, rt):
         native = {n.name for n in tree.body if isinstance(n, ast.ClassDef) and isinstance(g.get(n.name), type) and "__fp_fields__" in g[n.name].__dict__ and g[n.name].__fp_nat__}
         left = {n for n, i in chosen.items() if unit.exact or annotated(i, n)}
         methods = {n: (i.node, i.name, dict(zip(i.fn.__code__.co_freevars, i.fn.__closure__ or ()))) for n, i in chosen.items() if "-" in n}
-        seen, boxed = {}, {}
+        file = hint_file(tree, path, sorted(left), sorted(native), unit.exact, unit.guess, sorted((k, type(v).__name__) for k, v in g.items() if type(k) is str)) if NOTES else None
+        known_bad, known_boxed = hint(file) if file else ({}, {})
+        known_bad = {n: x for n, x in known_bad.items() if n in left}
+        left -= known_bad.keys()
+        why.update(known_bad)
+        first = set(left)
+        seen, boxed = {}, known_boxed
         for c in native if unit.exact else ():       # what Python code has put into the int fields
             base = len(getattr(g[c].__bases__[0], "__fp_fields__", ()))
             for x, (k, _) in g[c].__fp_fields__.items():
@@ -103,6 +152,7 @@ def compile_(unit, rt):
                     seen[c, k] = rt.field_seen(g[c], x)
         chosen_ = chosen
         funcs, varied = None, {n for n, k in unit.changes.items() if k > 1}
+        broken = False
         while left:
             make = lambda chosen: driver.build(tree, path, names=names, chosen=chosen, classes=native, values=g, soft=True, loose=engine.C.LOOSE, exact=unit.exact, seen=seen, guess=unit.guess, methods=methods, chosen_fns={n: i.fn for n, i in chosen_.items()}, varied=varied, boxed=boxed)
             try:
@@ -110,6 +160,7 @@ def compile_(unit, rt):
             except Exception as e:
                 if not unit.exact or STRICT:
                     raise
+                broken = True                        # (a mistake of the compiler: that is told each time)
                 left -= failed(left, make, e)
                 continue
             if funcs is not None:
@@ -128,6 +179,8 @@ def compile_(unit, rt):
                 left = set()
             left -= drop
             native -= gone
+        if file and funcs is not None and (first - left or m.boxed != known_boxed) and not broken:
+            note_hint(file, {**known_bad, **{n: why.get(n, "") for n in first - left}}, m.boxed)
         if not left:
             continue
         if unit.exact:

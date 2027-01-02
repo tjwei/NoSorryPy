@@ -42,7 +42,7 @@ def trim(limit=None, idle=7200):
     limit, all_, total = LIMIT if limit is None else limit, [], 0
     look = lambda d, name: [e for e in os.scandir(d) if re.fullmatch(name, e.name)] if os.path.isdir(d) else []
     try:
-        found = look(CACHE, "[0-9a-f]{20}") + look(os.path.join(CACHE, "core"), r"n[0-9a-f]{32}\.o")
+        found = look(CACHE, "[0-9a-f]{20}") + look(os.path.join(CACHE, "core"), r"n[0-9a-f]{32}\.o|h[0-9a-f]{32}")
         for d in CACHE, os.path.join(CACHE, "dyn"):      # (modules without annotations, core/module.py)
             for e in look(d, "[0-9a-f]{2}"):
                 found += look(e.path, r"[0-9a-f]{64}\.\d")

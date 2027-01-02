@@ -65,6 +65,7 @@ Options of `check`:
 | `FASTPY_ASSUME="f: n > 0; g: k < 9"` | Premises, without changing the file |
 | `FASTPY_CACHE=DIRECTORY` | Where compiled code is kept; default `~/.cache/fastpy`, in a clone `.cache` |
 | `FASTPY_CACHE_MB=1000` | When there is more than this, the code that was not used for the longest time is deleted |
+| `FASTPY_NOTES=off` | Do not remember which functions could not be compiled; find out again in each process |
 | `FASTPY_HINTS=DIRECTORY` | [Types in separate files](running-programs.md#types-in-a-separate-file) |
 | `FASTPY_SKIP=a,b` / `FASTPY_ONLY=a,b` | With `core run`: do not compile these packages / only these |
 | `FASTPY_STRICT=1` | A failure of the compiler itself is an error, not a warning |

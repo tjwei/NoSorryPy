@@ -104,10 +104,10 @@ NODE=node PYPY=pypy3 python benchmarks/languages/compare.py
 | The first run ever, with a small function | about 8 s, most of it for the C runtime |
 | A new small function | a fraction of a second |
 | Some hundred lines, exact mode | 0.4 to 12 s |
-| Later runs | from the cache |
+| Later runs, some hundred lines | 0.1 to 3.5 s |
 | Starting a program with `python -m fastpy.core run` | about 30 ms more than `python` |
 
-Compiled code is kept in the cache. In exact mode a part of the analysis is repeated in each process.
+Machine code is kept in the cache. The analysis of the source is repeated in each process: that is what later runs still need time for.
 
 ## Make a program faster
 

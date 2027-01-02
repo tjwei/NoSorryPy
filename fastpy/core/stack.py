@@ -541,7 +541,7 @@ class Stack:
                 elif m not in done:
                     done.add(m)
                     todo.append((m, True))
-                    todo += [(c, False) for c in calls[m]]
+                    todo += [(c, False) for c in sorted(calls[m])]
         return out
 
     def look(self, f):

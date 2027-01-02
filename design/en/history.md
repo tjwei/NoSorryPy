@@ -109,6 +109,24 @@ These came up in discussion, and everything else follows from them.
 - `python -m fastpy.core explain prog.py`. A function can be compiled and still leave every step to Python; until now nothing showed that. The lines come from the code that is really used, the counts from one run.
 - `FASTPY_VERBOSE=1` said nothing at all in exact mode, against the documentation. Nobody had tested it; now there is a test.
 
+## 2027-01-02: the second start
+
+Time to get ready when the machine code is in the cache already, best of three, ms:
+
+| | before, exact | now | before, default | now |
+|---|--:|--:|--:|--:|
+| deltablue | 35,442 | 2,365 | 45,124 | 3,291 |
+| richards | 3,971 | 646 | 3,319 | 418 |
+| go | 5,193 | 1,652 | 172 | 94 |
+| raytrace | 1,983 | 907 | 179 | 161 |
+| chaos | 1,648 | 605 | 391 | 348 |
+
+- The plan was to keep the results of the analysis. Measuring first showed something else: the proof of thread safety followed every path through the classes, and there are exponentially many. Each class once is enough, with the same answer (compared on 80 thousand random types; all proofs of the 16 ported programs are the same as before).
+- Each proof looked at the same functions again. They share that now.
+- Which functions cannot be compiled is written down for the next time. It is only a hint: a wrong one costs speed and changes no answer.
+- The same source did not always give the same code, as some passes went through sets, whose order is another one in each process. So the cache missed, and a mistake could come and go. Now it is the same for 16 programs in both modes with five seeds.
+- While testing, a new test was written over an old one of the same name. It was noticed because there was one test fewer than expected.
+
 ## Lessons
 
 Most of these cost a day or a wrong claim:

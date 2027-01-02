@@ -57,8 +57,10 @@ def data(t):
     return t in NUMBERS or t in (STR, BYTES) or (ir.head(t) == "opt" and type(t) is tuple or ir.is_tuple(t) and len(t) > 1 or ir.head(t) == "frozenset" and type(t) is tuple) and all(map(data, t[1:]))
 
 
-def own_type(t, classes, seen=()):
-    """Can all of an object of this type be made, kept and freed without Python?  (seen: classes that hold each other are all right if nothing else in them stands in the way)"""
+def own_type(t, classes, seen=None):
+    """Can all of an object of this type be made, kept and freed without Python?  It can if that holds for every class that can be reached from there, so each is looked at once.
+    (seen: those.  One that stands in the way ends it all: then nobody looks at `seen` any more)"""
+    seen = set() if seen is None else seen
     if ir.head(t) == "opt" and type(t) is tuple:
         return t[1] in NUMBERS or own_type(t[1], classes, seen)
     if ir.head(t) == "list" and type(t) is tuple:
@@ -70,8 +72,11 @@ def own_type(t, classes, seen=()):
     if ir.head(t) == "dict" and type(t) is tuple:
         return data(t[1]) and (t[2] in NUMBERS or own_type(t[2], classes, seen))
     if ir.head(t) == "obj" and type(t) is tuple and t[1] != MODULE and t[1] in classes:
-        return t[1] in seen or all("__del__" not in c.methods and all(u in NUMBERS or own_type(u, classes, (*seen, t[1])) for _, u in c.fields.values())
-                   for x in classes[t[1]].below() for c in x.mro())
+        if t[1] in seen:
+            return True
+        seen.add(t[1])
+        return all("__del__" not in c.methods and all(u in NUMBERS or own_type(u, classes, seen) for _, u in c.fields.values())
+                   for c in {id(c): c for x in classes[t[1]].below() for c in x.mro()}.values())
     return False
 
 
@@ -95,28 +100,53 @@ def parts(t):
     return {t} | (parts(t[1 if t[0] == "list" else 2]) if type(t) is tuple and t[0] in ("list", "dict") and ir.is_ref(t[1 if t[0] == "list" else 2]) else set())
 
 
+def steps(f):
+    """[(instructions, operands of the `ret`)] for the blocks of f, without those that Given.step learns nothing from: a number never comes `from` a parameter, and makes nothing that does"""
+    def can(a):
+        return any(map(can, a)) if isinstance(a, tuple) else isinstance(a, Temp) and a.ty not in NUMBERS
+
+    def tells(i):
+        if i.op == "call" or i.op == "rt" and i.mode in ("pd_val", "pd_next"):
+            return True
+        return i.dst is not None and i.dst.ty not in NUMBERS or i.op != "load" and any(map(can, i.args))
+    return [([i for i in b.ins if tells(i)], b.term.args if b.term.op == "ret" else ()) for b in f.blocks
+            if not (b.cold and any(i.op == "vrt" and i.mode in HANDS for i in b.ins))]      # (Python goes on from there: Look refuses that, so that without the GIL the call fails at the beginning of this block)
+
+
 class Given:
     """Which variables can hold something that the function `name` gets from outside, or a part of it, in all the functions that it calls.
     self.at: {(function, variable or temporary): name of the parameter where it comes from}"""
 
-    def __init__(self, name, funcs):
+    def __init__(self, name, funcs, shared=None):
+        """shared: {name: steps of it}, for several proofs about the same functions"""
+        shared = {} if shared is None else shared
         self.funcs, self.at, self.back, self.put = funcs, {}, {}, {}      # back: {function that gives one back: parameter}; put: {type of those that are also in an own object: parameter}
         self.todo = [name]
         for x, t in funcs[name].params:
             if t not in NUMBERS:
                 self.at[name, x] = x
-        seen = None
+        self.size = {name: len(self.at)}             # how many of self.at belong to each function
+        seen, last = None, {}                        # last: what a function could know when it was looked at the last time; if that is the same, it would say the same again
         while seen != (seen := (len(self.at), len(self.back), len(self.put), len(self.todo))):
             for n in list(self.todo):
-                for b in funcs[n].blocks:
-                    if b.cold and any(i.op == "vrt" and i.mode in HANDS for i in b.ins):
-                        continue                     # (Python goes on from there: Look refuses that, so that without the GIL the call fails at the beginning of this block)
-                    for i in b.ins:
+                now = self.size.get(n, 0), len(self.back), len(self.put)
+                if last.get(n) == now:
+                    continue
+                last[n] = now
+                if n not in shared:
+                    shared[n] = steps(funcs[n])
+                for ins, ends in shared[n]:
+                    for i in ins:
                         self.step(n, i)
-                    if b.term.op == "ret":
-                        for a in b.term.args:
+                    if ends:
+                        for a in ends:
                             if (x := self.of(n, a)) and not data(getattr(a, "ty", None)):       # (nothing can change those)
                                 self.back.setdefault(n, x)
+
+    def found(self, n, v, x):
+        if (n, v) not in self.at:
+            self.at[n, v] = x
+            self.size[n] = self.size.get(n, 0) + 1
 
     def of(self, n, a):
         """The parameter that the operand a comes from, or None"""
@@ -132,7 +162,7 @@ class Given:
         o, m, d = i.op, i.mode, i.dst
         x = next(filter(None, (self.of(n, a) for a in (i.args[:1] if o == "rt" and m in ("nd_find", "pd_get") else i.args))), None)      # (an entry is part of the dict, not of the key)
         if o == "rt" and m == "pd_next" and x:
-            self.at.setdefault((n, "$value"), x)
+            self.found(n, "$value", x)
         elif o == "rt" and m == "pd_val":            # (what the last pd_next has found: in this function, perhaps in another dict)
             x = self.at.get((n, "$value"))
         if o == "call":
@@ -143,10 +173,10 @@ class Given:
                 self.todo.append(m)
             for (p, _), a in zip(f.params, i.args):
                 if y := self.of(n, a):
-                    self.at.setdefault((m, p), y)
+                    self.found(m, p, y)
             x = self.back.get(m)
         elif o == "store":
-            return self.at.setdefault((n, m), x) if x else None
+            return self.found(n, m, x) if x else None
         elif o == "load":
             x = self.at.get((n, m))
         elif o == "rt" and m == "set_copy" or len(i.args) > 1 and (o == "rt" and m == "binop" or o == "vrt" and m == "method") and is_set(getattr(i.args[1], "ty", None)):
@@ -161,7 +191,7 @@ class Given:
         if d is not None and d.ty not in NUMBERS and o not in PLACES:
             x = x or self.kept(d.ty)
             if x:
-                self.at.setdefault((n, d.n), x)
+                self.found(n, d.n, x)
 
 
 class Look:
@@ -171,12 +201,13 @@ class Look:
         """outside: other code calls it, which can give it anything and take anything; consts: {number of a konst: the string}; nones: the numbers of None"""
         self.f, self.name, self.funcs, self.classes, self.given = f, name, funcs, classes, given
         self.access, self.puts, self.calls, self.why, self.cold = set(), set(), set(), [], set()
+        self.owns = {}                               # {type: own_type of it}
         if outside:
             for x, t in f.params:
-                if t not in NUMBERS and not ir.is_buf(t) and not own_type(t, self.classes):
+                if t not in NUMBERS and not ir.is_buf(t) and not self.own(t):
                     self.no(0, f"it gets '{x}' from outside ({WORDS.get(ir.head(t), 'an object') if not ir.is_list(t) else 'a list'}), which another thread may use as well")
             ret = f.ret[1:] if ir.head(f.ret) == "rec" else (f.ret,)
-            bad = [t for t in ret if t not in (*NUMBERS, NONE) and not own_type(t, self.classes)]      # (Python makes them anew when this is over, own_give)
+            bad = [t for t in ret if t not in (*NUMBERS, NONE) and not self.own(t)]      # (Python makes them anew when this is over, own_give)
             if bad:
                 self.no(0, f"it gives back {words(bad[0])}")
             elif sum(map(ir.is_ref, ret)) > 16:      # (GIL_PUTS)
@@ -232,6 +263,11 @@ class Look:
         if (line, why) not in self.why:
             self.why.append((line, why))
 
+    def own(self, t):
+        if t not in self.owns:
+            self.owns[t] = own_type(t, self.classes)
+        return self.owns[t]
+
     def holds(self, v, type_=False):
         """Checks that the operand v is a number, or a reference to an own object (type_: or to a type)"""
         t = getattr(v, "ty", None)
@@ -241,7 +277,7 @@ class Look:
             if v.n in self.module:
                 raise Common(f"it uses {words(t)} of the module")
             return
-        if isinstance(v, Const) or not own_type(t, self.classes) and not ir.is_buf(t):
+        if isinstance(v, Const) or not self.own(t) and not ir.is_buf(t):
             raise Common(f"it uses {words(t)}")
 
     def of(self, i):
@@ -262,7 +298,7 @@ class Look:
             self.holds(d, o == "rt" and m == "new")
         if o in ("load", "store"):                   # (variables)
             t = self.f.locals.get(m, dict(self.f.params).get(m))
-            if t is not None and t not in (*NUMBERS, NONE, ENT, OBJ) and not own_type(t, self.classes) and not ir.is_buf(t):
+            if t is not None and t not in (*NUMBERS, NONE, ENT, OBJ) and not self.own(t) and not ir.is_buf(t):
                 raise Common(f"it uses {words(t)}")
             return none
         if o in ("retain", "release", "stackcheck"):
@@ -352,20 +388,30 @@ class Common(Exception):
 class Proof:
     """name: a function.  self.why: nothing, or where it touches something common.  self.looks: {function: Look} for it and all that it calls"""
 
-    def __init__(self, name, funcs, classes, table=None):
-        """table: {key: number} of the objects that the functions refer to"""
+    def __init__(self, name, funcs, classes, table=None, shared=None, first=False):
+        """table: {key: number} of the objects that the functions refer to; shared: a dict, the same one for several proofs about the same functions, which must not change meanwhile;
+        first: stop at the first thing that stands in the way"""
+        shared = {} if shared is None else shared
         self.name, self.why, self.looks = name, [], {}
         consts = {k: key[2] for key, k in (table or {}).items() if key[:2] == ("const", "str")}
         nones = {k for key, k in (table or {}).items() if key == ("const", "NoneType", None)}
-        self.given = Given(name, funcs)
+        self.given = Given(name, funcs, shared.setdefault("steps", {}))
+        given = {}                                   # what a Look at a function that is called here sees of `given`
+        for (f, v), x in self.given.at.items():
+            given.setdefault(f, []).append((v, x))
         todo = [(name, None, 0)]
         while todo:
             n, _, line = todo.pop(0)
             if n in self.looks:
                 continue
-            l = self.looks[n] = Look(funcs[n], n, funcs, classes, n == name, self.given, consts, nones)
+            key = n, n == name, frozenset(given.get(n, ())), self.given.back.get(n) if n == name else None
+            if key not in shared:
+                shared[key] = Look(funcs[n], n, funcs, classes, n == name, self.given, consts, nones)
+            l = self.looks[n] = shared[key]
             for at, why in l.why:
                 self.why.append((at, why) if n == name else (at, f"{why} (in '{n}')"))
+            if first and self.why:
+                break
             todo += [(g, n, line) for g in sorted(l.calls)]
         self.why.sort()
         self.access = sorted({a for l in self.looks.values() for a in l.access})

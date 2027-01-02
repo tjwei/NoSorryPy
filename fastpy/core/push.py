@@ -274,7 +274,7 @@ class Pusher:
         cell, come, go, again = cells
         self.n += 1
         mine = f"$mine{self.n}"                      # (a version of a generator has $cells of its own)
-        s = Func(f"{f.name}$loop{self.n}", [(mine, OBJ), ("$item", ty)], INT, locals={**{y: f.locals[y] for y in used}, mine: OBJ, "$item": ty}, lower=f.lower, ntemps=f.ntemps)
+        s = Func(f"{f.name}$loop{self.n}", [(mine, OBJ), ("$item", ty)], INT, locals={**{y: f.locals[y] for y in sorted(used)}, mine: OBJ, "$item": ty}, lower=f.lower, ntemps=f.ntemps)
         copy, _ = clone([*blocks, first], "")
         entry, top, first = Block("entry$l"), blocks[0], copy[id(first)]
 

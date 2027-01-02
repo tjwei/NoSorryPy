@@ -261,7 +261,7 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
                 passes.check_ranges(f)
     gens = {n for n, s in m.funcs.items() if s.gen}
     parts = {n: generators.Parts(funcs[n]) for n in m.funcs if n in gens}
-    names = {n: m.table.setdefault(("const", "str", ".".join(n.split("-")[:-1]) if "-" in n else n), len(m.table)) for n in gens}
+    names = {n: m.table.setdefault(("const", "str", ".".join(n.split("-")[:-1]) if "-" in n else n), len(m.table)) for n in m.funcs if n in gens}      # (in this order: the same program gives the same code in each run)
     if optimize and gens and theorems.proved("push"):
         push.push(funcs, parts, names)
     what = {k: key for key, k in m.table.items() if key[0] == "resume"}

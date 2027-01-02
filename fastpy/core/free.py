@@ -44,7 +44,7 @@ def free(funcs, names, classes, key="", table=None):
     from ..theorems import rules as theorems
     from ..theorems import threads
     from . import region
-    done, new, why, reads = [], {}, {}, set()
+    done, new, why, reads, shared = [], {}, {}, set(), {}
     table = {} if table is None else table
     texts = {k: key for key, k in table.items() if key[:2] in (("const", "str"), ("const", "bytes"))}
     fixed = {k: lambda k=k: table.setdefault(("fixed", texts[k][1], texts[k][2]), len(table)) for k in texts}
@@ -52,7 +52,7 @@ def free(funcs, names, classes, key="", table=None):
         e = funcs.get(n + "$entry")
         if funcs.get(n) is None or e is None or not funcs[n].blocks:
             continue
-        p = threads.Proof(n, funcs, classes, table)
+        p = threads.Proof(n, funcs, classes, table, shared)
         if not p.why:
             reads.add(n)
         calls = [i for b in e.blocks for i in b.ins if i.op == "call" and i.mode == n]
@@ -85,10 +85,10 @@ def own(funcs, names, classes, table):
     """The functions that will get a copy with memory of its own, and make objects or call others that do"""
     from ..theorems import threads
     new = {n for n, f in funcs.items() if any(i.op == "rt" and i.mode == "new" or i.op == "tuple" for b in f.blocks for i in b.ins)}
-    out, looks = set(), []
+    out, looks, shared = set(), [], {}
     for n in names if new else ():
         if funcs.get(n) is not None and funcs[n].blocks and n not in out:
-            p = threads.Proof(n, funcs, classes, table)
+            p = threads.Proof(n, funcs, classes, table, shared, True)
             if not p.why:
                 out |= set(p.looks)
                 looks.append(p.looks)

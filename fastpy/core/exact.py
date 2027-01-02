@@ -473,7 +473,9 @@ class Function:
                 if c is None or id(c) not in L.kept and not (i.hold and c is i.hold[0]):
                     return None
                 done[id(c)] = c, i.hold[1] if i.hold and c is i.hold[0] else L.kept[id(c)]
-        for c in [*(c for c, _ in done.values()), *([i.node] if call and i.node is not None else [])]:
+        where = lambda c: (c.lineno, c.col_offset, c.end_lineno or 0, c.end_col_offset or 0)
+        outside = sorted((c for c, _ in done.values()), key=lambda c: (*where(c)[:2], -where(c)[2], -where(c)[3]))      # (always in the same order: what is inside of one that is there is not added)
+        for c in [*outside, *([i.node] if call and i.node is not None else [])]:
             for n in resume.whole(resume.before(i.at.stmt, c) or ()):       # what may have been changed by it
                 if id(n) in L.kept and not any(n is x for c, _ in done.values() for x in ast.walk(c)):
                     done[id(n)] = n, L.kept[id(n)]
@@ -483,7 +485,7 @@ class Function:
                 if c is None or id(c) not in L.kept:
                     return None
                 done[id(c)] = c, L.kept[id(c)]
-        done = sorted(done.values(), key=lambda c: (c[0].lineno, c[0].col_offset))
+        done = sorted(done.values(), key=lambda c: where(c[0]))
         nodes = [c for c, _ in done]
         if call and i.node is None or (done or call) and not resume.replaceable(i.at.stmt, nodes + [i.node] * call, L.again):
             return None
