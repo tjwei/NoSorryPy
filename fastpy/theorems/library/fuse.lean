@@ -247,3 +247,14 @@ end Fuse
 
 abbrev Statement := Fuse.Statement
 theorem proof : Statement := Fuse.proof
+
+open Fuse in
+/-- The premises can be met by loops that make items and read them: 1 + 0 -/
+theorem possible : ∃ c : Code Nat Unit Nat Nat Nat Nat, Quiet c ∧ Reads c ∧ ∃ w, Apart c 0 2 0 w (.ok 1) := by
+  let c : Code Nat Unit Nat Nat Nat Nat :=
+    ⟨fun w p => match p with | 0 => (w, .done) | q + 1 => (w, .item q q), fun w l y => (w, .go (l + y)), fun _ => ()⟩
+  refine ⟨c, ⟨fun _ _ => rfl, ?_, fun _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩, .inl (fun w l y w1 l1 h => by simp [c] at h), ?_⟩
+  · intro w w' p _
+    cases p <;> rfl
+  · have m : Make c 0 2 0 [1, 0] (.ok ()) := .item (w1 := 0) rfl (.item (w1 := 0) rfl (.done rfl))
+    exact ⟨_, Apart.both (l := 0) m⟩

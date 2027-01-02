@@ -2964,6 +2964,11 @@ class Lower:
             return self.emit({ast.BitAnd: "band", ast.BitOr: "bor", ast.BitXor: "bxor"}[o], [a, b], BOOL)
         if FLOAT in (a.ty, b.ty):
             return self.fbin(o, self.conv(a, FLOAT), self.conv(b, FLOAT))
+        if o is ast.Pow:
+            a, b = self.conv(a, INT), self.conv(b, INT)
+            if self.m.exact:
+                self.must(self.emit("icmp", [b, ZERO], BOOL, "ge"))        # 2 ** -1 is a float
+            return self.rt("pow_i", a, b)
         return self.ibin(o, self.conv(a, INT), self.conv(b, INT))
 
     def on_objects(self, o, a, right, ty):

@@ -170,7 +170,8 @@ print(below(1000), Point(2))
 - `@native` 一定要在上面。沒有寫的 dataclass 仍是一般類別，速度與 Python 相同。
 - 交給 Python 的：建立有「只能用關鍵字」參數或 `InitVar` 的物件，以及 `__repr__`。
 - 類別上的 `Point.y` 不是預設值。
-- 自己有 `__eq__` 的物件（dataclass 都有）還不能當編譯後 dict 的鍵或 set 的元素，這種函數由 Python 執行。
+- 自己有 `__eq__` 的物件（dataclass 都有）可以當編譯後 dict 的鍵與 set 的元素，條件是 `__eq__` 與 `__hash__` 只讀欄位，而且程式在 `__init__` 之後不再改這些欄位。其他情形由 Python 執行。
+- 整數的 `k ** n` 在 `n` 不為負時是編譯後的整數。exact 程式遇到負的 `n` 時由 Python 接手；預設模式只在看得出 `n` 不為負時才這樣編譯（`2 ** len(xs)`、`2 ** (n & 63)`、`range` 的 `i`）。
 
 `NamedTuple`、`defaultdict`、`Counter`、`deque` 還不是原生型別。可以用，速度與 Python 相同。
 

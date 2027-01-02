@@ -176,3 +176,16 @@ end Lend
 
 abbrev Statement := Lend.Statement
 theorem proof : Statement := Lend.proof
+
+open Lend in
+/-- The premises can be met: the function makes an object and reads it, and there is a variable and an object that are not its own -/
+theorem possible : ∃ (V H : Nat → Bool) (l : List (Nat × Op)) (s : State), Apart V H s ∧ (∀ q ∈ l, H q.1 = false ∧ ∀ x ∈ q.2.names, V x = false) ∧
+    V 9 = true ∧ H 9 = true ∧ (1, .new 1 3 0) ∈ l ∧ s.var 0 = some 0 := by
+  refine ⟨(· == 9), (· == 9), [(1, .new 1 3 0), (0, .read 1)], ⟨fun x => if x = 0 then some 0 else none, fun _ => ⟨0, none⟩⟩, ⟨?_, ?_⟩, ?_, rfl, rfl, by simp, by simp⟩
+  · intro x a _ h
+    simp only at h
+    split at h <;> simp at h
+    subst h; decide
+  · intro a b _ h
+    simp at h
+  · simp [Op.names]

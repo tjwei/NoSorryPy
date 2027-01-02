@@ -170,7 +170,8 @@ What `dataclasses` makes is compiled too: `__init__`, comparisons, `__hash__`, w
 - `@native` has to be the upper one. A dataclass without it stays an ordinary class, and is as slow as in Python.
 - Left to Python: making objects with parameters by keyword only, `InitVar`, and `__repr__`.
 - `Point.y` on the class is not the default value.
-- Objects with an `__eq__` of their own, as dataclasses have, cannot yet be keys of a compiled dict or items of a compiled set. Python does these functions.
+- Objects with an `__eq__` of their own, as dataclasses have, can be keys of a compiled dict and items of a compiled set if `__eq__` and `__hash__` only look at fields, and the program does not change those fields after `__init__`. Python does the other functions.
+- `k ** n` of ints is a compiled int while `n` is not negative. In an exact program Python takes over when it is; by default the function is compiled this way only if one can see it (`2 ** len(xs)`, `2 ** (n & 63)`, `i` of a `range`).
 
 `NamedTuple`, `defaultdict`, `Counter` and `deque` are not yet native types. They work, at the speed of Python.
 

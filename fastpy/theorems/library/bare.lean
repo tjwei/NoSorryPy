@@ -91,3 +91,8 @@ end Bare
 
 abbrev Statement := Bare.Statement
 theorem proof : Statement := Bare.proof
+
+open Bare in
+/-- The premise can be met: what is cleaned up is another object -/
+theorem possible : ∃ (p : Nat) (cleanup : List Op), Op.put 1 none ∈ cleanup ∧ ∀ o ∈ cleanup, o.spares p :=
+  ⟨0, [.read 1, .put 1 none], by simp, by simp [Op.spares]⟩

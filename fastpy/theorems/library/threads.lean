@@ -422,3 +422,65 @@ end Threads
 
 abbrev Statement := Threads.Statement
 theorem proof : Statement := Threads.proof
+
+open Threads in
+/-- The premises can be met.  One side writes to what is its own and reads what never changes, which the other one reads too; an object that only this side
+knows is changed; an item that was given is read while the other side changes it -/
+theorem possible :
+    (∃ (l : List Access) (is : Place → Nat → Prop) (m : Mix), fine l = true ∧ (∀ p ∈ m, Honest p.2) ∧ Does l is m ∧ Others is m ∧
+      (∃ s, (true, s) ∈ m ∧ s.writes 0 ∧ s.reads 1) ∧ ∃ s, (false, s) ∈ m ∧ s.writes 2 ∧ s.reads 1) ∧
+    (∃ (l : List Put) (V : Nat → Prop) (w w' : World) (acts : List Act), kept l = true ∧ Hidden V w ∧ Puts l V acts ∧ Run w acts w' ∧ V 1 ∧ w'.holds 1 1) ∧
+    ∃ (l : List Access) (is : Place → Nat → Prop) (g : Nat → Bool) (c : Nat → Nat) (after : Mix) (body : List Step),
+      reads l = true ∧ (∀ a, is .given a ↔ g a = true) ∧ (∀ a b, g a = true → g b = true → c a = c b → a = b) ∧
+      (∀ a, g a = true → ¬ is .own a ∧ ¬ is .fixed a) ∧ of true after = steps true (body.map (·.instead g c)) ∧ (∀ s ∈ body, Honest s) ∧
+      (∀ s, (false, s) ∈ after → Honest s) ∧ Does l is (steps true body) ∧ Others is after ∧ (∀ s ∈ body, ∀ a, IsCopy g c a → ¬ (s.reads a ∨ s.writes a)) ∧
+      (∀ s, (false, s) ∈ after → ∀ a, IsCopy g c a → ¬ (s.reads a ∨ s.writes a)) ∧ (∃ s ∈ body, s.reads 3 ∧ s.writes 0) ∧ ∃ s, (false, s) ∈ after ∧ s.writes 3 := by
+  let st : Nat → Nat → Step := fun r w => ⟨(· = r), (· = w), fun m a => if a = w then m r else m a⟩          -- m[w] = m[r]
+  have good : ∀ r w, Honest (st r w) := fun r w =>
+    ⟨fun m a h => by simp only [st] at h ⊢; simp [h], fun m m' a h e => by simp only [st] at h e ⊢; simp [h, e r rfl]⟩
+  refine ⟨⟨[⟨true, .own⟩, ⟨false, .fixed⟩], fun p a => (p = .own ∧ a = 0) ∨ (p = .fixed ∧ a = 1), [(true, st 1 0), (false, st 1 2)], rfl, ?_, ?_, ?_, ?_, ?_⟩,
+    ⟨[⟨.own, .own⟩], (· = 1), ⟨fun who a => who = true ∧ a = 1, fun _ _ => False⟩, _, [.put true 1 1], rfl, ?_, ?_, .cons ⟨⟨rfl, rfl⟩, rfl, rfl⟩ .nil, rfl, .inr ⟨rfl, rfl⟩⟩,
+    [⟨true, .own⟩, ⟨false, .given⟩], fun p a => (p = .own ∧ a = 0) ∨ (p = .given ∧ a = 3), (· == 3), fun _ => 4,
+    steps true ([st 3 0].map (·.instead (· == 3) fun _ => 4)) ++ [(false, st 2 3)], [st 3 0], rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro p hp; simp at hp; rcases hp with rfl | rfl <;> exact good _ _
+  · intro s h a
+    simp at h
+    subst h
+    exact ⟨fun h => ⟨_, .head _, rfl, .inl ⟨rfl, h⟩⟩, fun h => ⟨_, .tail _ (.head _), .inr ⟨rfl, h⟩⟩⟩
+  · intro s h a
+    simp at h
+    subst h
+    simp only [st]
+    constructor <;> intro h <;> simp at h <;> subst h <;> simp
+  · exact ⟨_, .head _, rfl, rfl⟩
+  · exact ⟨_, .tail _ (.head _), rfl, rfl⟩
+  · exact ⟨fun v _ h => by simp at h, fun p v _ h => h.elim⟩
+  · refine ⟨fun p q h => ?_, fun a h => by simp at h⟩
+    simp at h
+    exact ⟨_, .head _, fun _ => rfl, fun _ => h.1⟩
+  · intro a; simp
+  · intro a b ha hb _; simp at ha hb; rw [ha, hb]
+  · intro a h; simp at h; subst h; simp
+  · simp [of, steps]
+  · intro s h; simp at h; subst h; exact good _ _
+  · intro s h; simp [steps] at h; subst h; exact good _ _
+  · intro s h a
+    simp [steps] at h
+    subst h
+    exact ⟨fun h => ⟨_, .head _, rfl, .inl ⟨rfl, h⟩⟩, fun h => ⟨_, .tail _ (.head _), .inr ⟨rfl, h⟩⟩⟩
+  · intro s h a
+    simp [steps] at h
+    subst h
+    simp only [st]
+    constructor <;> intro h <;> simp at h
+    subst h; simp
+  · intro s h a ⟨b, _, e⟩
+    simp at h
+    subst h; subst e
+    simp [st]
+  · intro s h a ⟨b, _, e⟩
+    simp [steps] at h
+    subst h; subst e
+    simp [st]
+  · exact ⟨_, .head _, rfl, rfl⟩
+  · exact ⟨st 2 3, by simp, rfl⟩

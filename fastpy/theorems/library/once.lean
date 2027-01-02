@@ -116,3 +116,16 @@ end Once
 
 abbrev Statement := Once.Statement
 theorem proof : Statement := Once.proof
+
+open Once in
+/-- The premises can be met: a round that changes something, but not what is computed once; and a place that is not in use -/
+theorem possible : (∃ (E : Nat × Nat → Nat) (rs : List (Round (Nat × Nat) Nat)), (∀ r ∈ rs, ∀ v w, ∀ a ∈ r v w, a.known = true → ∀ x, E (a.does x) = E x) ∧
+      plain E rs (0, 0) = (0, 1)) ∧
+    ∃ (heap : Nat → Option Nat) (held : List Nat) (p q v : Nat), p ∉ held ∧ q ∉ held ∧ heap p = some v ∧ p ≠ q ∧ held ≠ [] := by
+  refine ⟨⟨Prod.fst, [fun _ _ => [⟨true, fun w => (w.1, w.2 + 1)⟩]], ?_, rfl⟩, fun _ => some 4, [5], 1, 2, 4, by simp, by simp, rfl, by simp, by simp⟩
+  intro r hr v w a ha _ x
+  simp only [List.mem_singleton] at hr
+  subst hr
+  simp only [List.mem_singleton] at ha
+  subst ha
+  rfl

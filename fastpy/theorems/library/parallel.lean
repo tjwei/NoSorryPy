@@ -150,3 +150,34 @@ end Parallel
 
 abbrev Statement := Parallel.Statement
 theorem proof : Statement := Parallel.proof
+
+open Parallel in
+/-- The premises can be met: each iteration writes its own item, in either order -/
+theorem possible : ∃ (l : List Access) (off : Nat → Int) (loc : Nat → Int → Nat → Prop) (m m' : Mix), fine l = true ∧ Apart l loc ∧
+    (∀ p ∈ m, Honest p.2) ∧ (∀ p ∈ m', Honest p.2) ∧ (∀ i, mine i m = mine i m') ∧ Does l off loc m ∧ m ≠ m' ∧ exec m (fun _ => 0) 1 = 1 := by
+  let w : Nat → Step := fun i => ⟨fun _ => False, (· = i), fun m a => if a = i then 1 else m a⟩
+  have good : ∀ i, Honest (w i) := fun i => ⟨fun m a h => by simp only [w] at h ⊢; simp [h], fun m m' a h _ => by simp only [w] at h ⊢; simp [h]⟩
+  refine ⟨[⟨true, 0, some 0⟩], fun _ => 0, fun r j a => r = 0 ∧ j = (a : Int), [(0, w 0), (1, w 1)], [(1, w 1), (0, w 0)], rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro x hx _ r j j' a h h'
+    simp only [List.mem_singleton] at hx
+    subst hx
+    exact ⟨h'.1, by rw [h.2, h'.2]⟩
+  · intro p hp; simp at hp; rcases hp with rfl | rfl <;> exact good _
+  · intro p hp; simp at hp; rcases hp with rfl | rfl <;> exact good _
+  · intro i
+    by_cases h0 : i = 0
+    · subst h0; simp [mine]
+    · by_cases h1 : i = 1
+      · subst h1; simp [mine]
+      · simp [mine, Ne.symm h0, Ne.symm h1]
+  · intro i s h a
+    simp only [List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at h
+    rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    all_goals
+      refine ⟨fun e => ⟨_, List.mem_singleton.mpr rfl, rfl, _, ⟨rfl, rfl⟩, ?_⟩, fun e => e.elim⟩
+      intro k hk
+      simp only [w] at e
+      subst e
+      simp
+  · simp
+  · simp [exec, w]

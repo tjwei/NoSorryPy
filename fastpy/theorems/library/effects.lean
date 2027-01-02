@@ -237,3 +237,8 @@ end Effects
 
 abbrev Statement := Effects.Statement
 theorem proof : Statement := Effects.proof
+
+open Effects in
+/-- The premise can be met by a function that reads its argument, and makes and changes an object -/
+theorem possible : ∃ (P : Prog) (new : List Nat) (closed : Bool), check P new closed = true ∧ ∃ F ∈ P, .get 6 [5] ∈ F.body ∧ .put 0 [] [] ∈ F.body :=
+  ⟨[⟨[5], [0], [.get 6 [5], .make 0 [] [], .put 0 [] []]⟩], [1], true, by decide, _, .head _, .head _, .tail _ (.tail _ (.head _))⟩

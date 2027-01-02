@@ -180,7 +180,9 @@ def after(n: int) -> int:
     return (n - 1) // 2 * n
 ```
 
-The other is the proof in Lean. The statement to be proved is made from the Python text, so the proof cannot prove something else by mistake. When Lean accepts it and a measurement shows that it is faster, the compiler uses it. Nothing in the compiler has to be changed. How to do it: [The theorem library](../design/en/theorems.md).
+The other is the proof in Lean. The statement to be proved is made from the Python text, so the proof cannot prove something else by mistake. When Lean accepts it and a measurement shows that it is faster, the compiler uses it. Nothing in the compiler has to be changed.
+
+A theorem about a compiler pass has premises, and one whose premises nothing can meet is true but says nothing. So each of them comes with a second proof, `possible`: a program that meets them all. Without it there is no certificate. How to do it: [The theorem library](../design/en/theorems.md).
 
 ## What "proved" means here
 

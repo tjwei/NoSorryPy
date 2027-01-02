@@ -282,3 +282,8 @@ end Push
 
 abbrev Statement := Push.Statement
 theorem proof : Statement := Push.proof
+
+open Push in
+/-- There are such loops: a generator that yields 3, and a body that adds it -/
+theorem possible : ∃ (P : Cmd Nat Nat Nat Unit) (body : Body Nat Nat Unit) (o : End Nat Nat Nat Unit), Run P body P 3 4 o ∧ o.result = .finished 7 :=
+  ⟨.yield fun l _ => l, fun v s => (none, v + s), .ok 3 7, .next rfl, rfl⟩

@@ -1,4 +1,4 @@
-theorem search (x : Int) (xs : List Int) (r : Bool)
+theorem search {T : Type} [DecidableEq T] (x : T) (xs : List T) (r : Bool)
     (h : (do let mut found := false
              for y in xs do
                if decide (y = x) then
@@ -16,6 +16,6 @@ theorem search (x : Int) (xs : List Int) (r : Bool)
       simp [this, Ne.symm e]
 
 theorem proof : Statement := by
-  intro x xs r h
+  intro T _ x xs r h
   have := search x xs r h
   simp [before, this]

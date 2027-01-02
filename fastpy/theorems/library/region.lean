@@ -175,3 +175,19 @@ end Region
 
 abbrev Statement := Region.Statement
 theorem proof : Statement := Region.proof
+
+open Region in
+/-- The premises can be met: an object is made, changed and forgotten, and there is an older one -/
+theorem possible : ∃ (R Old : Nat → Prop) (s : State) (p : List Op), (∀ o ∈ p, Uses R o) ∧ (∀ o ∈ p, Behind Old o) ∧ (∀ x, R x → s.var x = none) ∧
+    (∀ x, R x → (run s p).var x = none) ∧ (∀ a, Reach s a → Old a) ∧ Reach s 5 ∧ .new 0 3 0 7 ∈ p := by
+  refine ⟨(· = 0), (· = 5), ⟨fun x => if x = 1 then some 5 else none, fun _ => ⟨0, none⟩⟩, [.new 0 3 0 7, .write 0 4, .drop 0], ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [Uses]
+  · simp [Behind]
+  · rintro x rfl; simp
+  · rintro x rfl; simp [run, step, upd]
+  · intro a r
+    cases r with
+    | var h => simp only at h; split at h <;> simp_all
+    | ref _ h => simp at h
+  · exact .var (x := 1) (by simp)
+  · simp

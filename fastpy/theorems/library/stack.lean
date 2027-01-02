@@ -252,3 +252,33 @@ end Stack
 
 abbrev Statement := Stack.Statement
 theorem proof : Statement := Stack.proof
+
+open Stack in
+/-- There are such programs, one that makes an object and reads it; and the premises can be met where one object is in use and another place is not -/
+theorem possible : (∃ s, Run s [.new 1 3 1, .read 1] [.num (some 3)]) ∧
+    ∃ (s : State) (tag : Nat → Nat) (v c : Nat → Nat → Prop), (∀ x a, s.var x = some a → v x (tag a)) ∧
+      (∀ a b, Reach s a → (s.heap a).ref = some b → c (tag a) (tag b)) ∧ Reach s 0 ∧ ¬ Leads v c (tag 1) := by
+  have no : ∀ p, ¬ Reach ⟨fun _ => none, fun _ => ⟨0, none⟩⟩ p := by
+    intro p r
+    cases r with
+    | var h => simp at h
+    | ref _ h => simp at h
+  refine ⟨⟨⟨fun _ => none, fun _ => ⟨0, none⟩⟩, ?_⟩, ⟨fun x => if x = 0 then some 0 else none, fun _ => ⟨0, none⟩⟩, id, fun _ t => t = 0, fun _ _ => False, ?_, ?_, ?_, ?_⟩
+  · have second : Run (step 1 ⟨fun _ => none, fun _ => ⟨0, none⟩⟩ (.new 1 3 1)).1 [.read 1] [.num (some 3)] := by
+      have r : ¬ Reach (step 1 ⟨fun _ => none, fun _ => ⟨0, none⟩⟩ (.new 1 3 1)).1 2 := by
+        have all : ∀ a, Reach (step 1 ⟨fun _ => none, fun _ => ⟨0, none⟩⟩ (.new 1 3 1)).1 a → a = 1 := by
+          intro a r
+          cases r with
+          | var h => simp only [step, upd] at h; split at h <;> simp_all
+          | ref _ h => simp only [step, upd] at h; split at h <;> simp_all
+        intro h
+        exact absurd (all 2 h) (by decide)
+      exact Run.step 2 r (.done _)
+    exact Run.step 1 (no 1) second
+  · intro x a h; simp only at h; split at h <;> simp_all
+  · intro a b _ h; simp at h
+  · exact .var (x := 0) (by simp)
+  · intro h
+    cases h with
+    | var h => exact absurd h (by decide)
+    | ref _ h => exact h

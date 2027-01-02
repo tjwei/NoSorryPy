@@ -476,7 +476,7 @@ class Infer:
                 return {"float"}
             if o in (ast.BitAnd, ast.BitOr, ast.BitXor) and x == y == "bool":
                 return {"bool"}
-            if o is ast.Pow and not (isinstance(getattr(e, "right", None), ast.Constant) and e.right.value >= 0):
+            if o is ast.Pow and isinstance(getattr(e, "right", None), ast.UnaryOp):
                 return self.dunno(e, "int ** something that may be negative")
             return {"int"}
         for a, b in ((x, y), (y, x)):

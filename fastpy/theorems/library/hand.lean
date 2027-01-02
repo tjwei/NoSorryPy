@@ -156,3 +156,14 @@ end Hand
 
 abbrev Statement := Hand.Statement
 theorem proof : Statement := Hand.proof
+
+open Hand in
+/-- The premises can be met: a reference is handed on, and then looked at -/
+theorem possible : ∃ (n : Nat) (s : State) (p q : Nat) (l : List Op), Below n (.move p q) ∧ Right n s ∧ p ≠ q ∧ Dead q l ∧ s.val q = some 5 ∧ .look p ∈ l := by
+  refine ⟨3, ⟨fun x => if x = 1 then some 5 else none, fun a => if a = 5 then 1 else 0⟩, 0, 1, [.look 0], ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [Below]
+  · intro a
+    by_cases h : a = 5
+    · subst h; simp [num, one]
+    · simp [num, one, h, Ne.symm h]
+  all_goals simp [Dead]

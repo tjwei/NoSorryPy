@@ -55,7 +55,7 @@ class Random:
         if k == 8:
             return f"({a()} {r.choice(('<<', '>>'))} {a()} % 9 - 1)".replace("-1)", "- 1)")
         if k == 9:
-            return f"(-{a()})"
+            return f"(-{a()})" if r.random() < .5 else f"(({a()} % 30 - 9) ** ({a()} % 6))"
         xs = self.items(d - 1, ints, bools, lists, loop)
         if k == 10:
             return f"{xs}[{a()} % 7 - 3]"
@@ -64,7 +64,8 @@ class Random:
     def items(self, d, ints, bools, lists, loop):
         k = self.r.randrange(5)
         if k == 0:
-            return f"range({self.int(d, ints, bools, lists, loop)} % 9 - 2)"
+            n = self.int(d, ints, bools, lists, loop)
+            return f"range({n} % 9 - 2)" if self.r.random() < .5 else f"range({n}, {n} + {self.r.randrange(-2, 7)})"
         x = self.r.choice(lists)
         return x if k < 3 else f"sorted({x})" if k == 3 else f"list({x})"
 
@@ -132,7 +133,7 @@ class Random:
 
 def argument(t, r):
     near = r.choice((3, 5, 20, 70, 10**6, 2**70))
-    number = {"int": lambda: r.randrange(-near, near), "bool": lambda: r.random() < .5, "Num": lambda: r.randrange(-near, near)}
+    number = {"int": lambda: r.randrange(-near, near), "bool": lambda: r.random() < .5, "Num": lambda: r.randrange(-near, near), "Any": lambda: r.randrange(-near, near), "Key": lambda: r.randrange(-near, near)}
     return [number[t[6:-1]]() for _ in range(r.choice((0, 1, 2, 3, 5, 9)))] if t.startswith("Items[") else number[t]()
 
 
@@ -141,7 +142,7 @@ def written(v):
 
 
 def shape(t):
-    return {"Items[int]": "List Int", "Items[Num]": "List Int", "Items[bool]": "List Bool", "int": "Int", "bool": "Bool"}[t]
+    return {"Items[int]": "List Int", "Items[Num]": "List Int", "Items[Any]": "List Int", "Items[Key]": "List Int", "Key": "Int", "Items[bool]": "List Bool", "int": "Int", "bool": "Bool"}[t]
 
 
 def key():
@@ -185,7 +186,8 @@ def look(model=None, samples=None, functions=150, seed=1, calls=40):
         want[name] = [], runs
         for args in runs:
             try:
-                want[name][0].append(str(g[name](*args)))
+                v = g[name](*args)
+                want[name][0].append("none" if type(v) is float else str(v))         # (2 ** -1: no int, and the model has no others)
             except (g["GiveUp"], *RAISED):
                 want[name][0].append("none")
         use = " ".join(f"(Read.read q[{k}]! : {shape(t)})" for k, t in enumerate(types))

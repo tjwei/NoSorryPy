@@ -136,3 +136,9 @@ end Apart
 
 abbrev Statement := Apart.Statement
 theorem proof : Statement := Apart.proof
+
+open Apart in
+/-- The premise can be met, with an object that is there and one that is made -/
+theorem possible : ∃ (ops : List Op) (s : State), s.fine ∧ Op.make 1 [7] ∈ ops ∧ s.var 0 = some 0 :=
+  ⟨[.make 1 [7], .item 1 0], ⟨fun x => if x = 0 then some 0 else none, fun _ => [3], 1⟩,
+    by intro x p h; simp only at h; split at h <;> simp_all, by simp, by simp⟩

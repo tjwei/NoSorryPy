@@ -42,11 +42,17 @@ def prove(rule):
             return "Lean needs more than 300 s"
     out = p.stdout + p.stderr
     last = " ".join(out[out.rfind("'checked'"):].split()) if "'checked'" in out else ""          # (a long list takes several lines)
+    if isinstance(rule, Pass) and "Unknown constant `possible`" in out:
+        return "nothing shows that its premises can be met: it needs a theorem `possible`"
     if p.returncode or ": error" in out:
         return next((x for x in out.splitlines() if "error" in x), "failed").replace(path, rule.name + ".lean")
-    if "does not depend on any axioms" in last:
+    if "does not depend on any axioms" in last and not isinstance(rule, Pass):
         return None
-    used = set(last.partition("[")[2].partition("]")[0].replace(" ", "").split(","))
+    if isinstance(rule, Pass):
+        also = " ".join(out[out.find("'possible'"):out.rfind("'checked'")].split())
+        if not (used := set(also.partition("[")[2].partition("]")[0].replace(" ", "").split(",")) - {""}) <= AXIOMS:
+            return f"that its premises can be met (theorem possible) rests on {', '.join(sorted(used - AXIOMS))}"
+    used = set(last.partition("[")[2].partition("]")[0].replace(" ", "").split(",")) - {""}
     known = {f"Conjecture.{n}" for n in conjectures.every()}
     rule.assumes = sorted(x.partition(".")[2] for x in used & known)
     for c in (c for n, c in conjectures.every().items() if n in rule.assumes):
@@ -56,13 +62,13 @@ def prove(rule):
             return f"it rests on the conjecture {c.name}, which is false: {s['refuted']}"
         if new:
             return f"it rests on the conjecture {c.name}, and nobody has compared its {', '.join(new)} with Python"
-    return None if used and used <= AXIOMS | known else f"the proof uses {', '.join(sorted(used - AXIOMS - known)) or 'nothing that can be seen'}"
+    return None if (used or "does not depend" in last) and used <= AXIOMS | known else f"the proof uses {', '.join(sorted(used - AXIOMS - known)) or 'nothing that can be seen'}"
 
 
 def argument(t, r, n):
     """A random value for a parameter of the type t; n: how large"""
     near = r.choice((3, 20, 70, 10**6, 2**70))
-    number = {"int": lambda: r.randrange(-near, near), "bool": lambda: r.random() < .5, "Num": lambda: r.randrange(-near, near)}
+    number = {"int": lambda: r.randrange(-near, near), "bool": lambda: r.random() < .5, "Num": lambda: r.randrange(-near, near), "Any": lambda: r.randrange(-near, near), "Key": lambda: r.randrange(-near, near)}
     if t.startswith("Items["):
         return [number[t[6:-1]]() for _ in range(n)]
     return r.choice((number["int"], lambda: r.randrange(-2, 30)))() if t == "int" else number[t]()
@@ -101,10 +107,12 @@ def run(k, {params}):
 
 def program(rule):
     """A program that uses the left side in a loop, with annotations"""
-    gen = {"Items[int]": ("a: list[int]", "((v + i) % 50 for v in a)"), "Items[bool]": ("a: list[int]", "(v + i == 77 for v in a)"), "Items[Num]": ("a: list[int]", "(v + i for v in a)"), "int": ("n: int", "(n + i % 2)")}
+    gen = {"Items[int]": ("a: list[int]", "((v + i) % 50 for v in a)"), "Items[bool]": ("a: list[int]", "(v + i == 77 for v in a)"), "Items[Num]": ("a: list[int]", "(v + i for v in a)"), "Items[Any]": ("a: list[int]", "(v + i for v in a)"), "Items[Key]": ("a: list[int]", "((v + i) % 50 for v in a)"), "int": ("n: int", "(n + i) % 50"), "Key": ("n: int", "(n + i) % 50")}
     ps, names = [], {}
     for x, t in rule.params.items():
         p, e = gen[t]
+        if x != next(iter(rule.params)):             # (a name of its own for each)
+            p, e = p.replace("a:", f"a_{x}:").replace("n:", f"n_{x}:"), e.replace("in a)", f"in a_{x})").replace("(n ", f"(n_{x} ")
         ps.append(p)
         names[x] = ast.parse(e, mode="eval").body
 

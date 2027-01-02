@@ -21,9 +21,9 @@ theorem sort (xs : List Int) : ∃ ys, Py.sorted xs = ys ∧ ys.Perm xs ∧ ys.P
 theorem proof : Statement := by
   intro xs r h
   cases xs with
-  | nil => simp [after, Py.greatest] at h
+  | nil => simp [after, Py.greatest, Py.Num.greatest, Py.greatestInt] at h
   | cons x xs =>
-    simp only [after, Py.greatest] at h
+    simp only [after, Py.greatest, Py.Num.greatest, Py.greatestInt] at h
     have f := fold_greatest xs x
     simp at h f
     rw [h] at f

@@ -7,7 +7,8 @@ static PyObject*own_give(PyObject*o,int deep){ for(int i=0;i<own_tops;i++) if(ow
 #define MADE(x) if(!(c=(x))) return NULL; if(own_note(o,c)) goto bad;
 #define GIVE(to,from) { PyObject*v_=own_give(from,deep+1); if(!v_) goto bad; to=v_; }
     if(kind==TEXT){ i64 n=PyUnicode_GET_LENGTH(o); MADE(PyUnicode_New(n,PyUnicode_MAX_CHAR_VALUE(o))) memcpy(PyUnicode_DATA(c),PyUnicode_DATA(o),(size_t)(n*PyUnicode_KIND(o))); ((PyASCIIObject*)c)->hash=((PyASCIIObject*)o)->hash; }
-    else if(kind==BYTE){ MADE(PyBytes_FromStringAndSize(PyBytes_AS_STRING(o),PyBytes_GET_SIZE(o))) }
+    else if(kind==BYTE){ i64 z=PyBytes_GET_SIZE(o); PyObject*x=z?NULL:PyBytes_FromStringAndSize("x",1); /* (an empty one that is not the common one: as CPython makes it) */
+        MADE(z?PyBytes_FromStringAndSize(PyBytes_AS_STRING(o),z):x?PyBytes_Type.tp_as_sequence->sq_repeat(x,0):NULL) Py_XDECREF(x); }
     else if(kind==LEAF){ if(PyFloat_CheckExact(o)) { MADE(PyFloat_FromDouble(PyFloat_AS_DOUBLE(o))) } else { Ri v=n_o_unbox_int(o); if(v.e) return NULL; MADE(PyLong_FromLongLong(v.v)) } }
     else if(kind==TUPLE){ i64 n=Py_SIZE(o); MADE(PyTuple_New(n)) for(i64 i=0;i<n;i++) GIVE(((PyTupleObject*)c)->ob_item[i],PyTuple_GET_ITEM(o,i)) }
     else if(kind==LIST&&own_plain(o)){ i64 n=Py_SIZE(o); MADE(PyList_New(n)) for(i64 i=0;i<n;i++) GIVE(((PyListObject*)c)->ob_item[i],((PyListObject*)o)->ob_item[i]) }

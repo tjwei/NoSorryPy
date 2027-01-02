@@ -37,3 +37,6 @@ end Premises
 
 abbrev Statement := Premises.Statement
 theorem proof : Statement := Premises.proof
+
+/-- There are such lists -/
+theorem possible : ∃ xs : List Int, xs.length = 2 ∧ ∀ x ∈ xs, x > 5 := ⟨[6, 7], rfl, by simp⟩

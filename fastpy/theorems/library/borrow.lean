@@ -262,3 +262,15 @@ end Borrow
 
 abbrev Statement := Borrow.Statement
 theorem proof : Statement := Borrow.proof
+
+open Borrow in
+/-- The premises can be met by a program that borrows an object and uses it -/
+theorem possible : ∃ (l : List Op) (s : State) (b : Option Nat), Fresh s b l ∧ Ok none l ∧ run s b l = [some 7] := by
+  refine ⟨[.new 0 0 7, .borrow 0 [], .use, .drop 0], ⟨fun _ => none, fun _ _ => none, fun _ => 0⟩, none, ?_, ?_, ?_⟩
+  · refine ⟨?_, trivial, trivial, trivial, trivial⟩
+    intro r
+    cases r with
+    | var h => simp at h
+    | slot _ h => simp at h
+  · simp [Ok, after]
+  · simp [run, step, path, upd]

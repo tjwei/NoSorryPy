@@ -84,6 +84,9 @@ def in_place(i):
     return i.op == "rt" and i.mode == "binop" and i.args[0].v >= 7
 
 
+HASHES = {"nd_find", "nd_add", "dict_del", "dict_update", "dict_copy", "pd_get", "pd_set", "set_new", "frozen_new", "set_copy", "set_add", "set_has", "set_del"}      # those of RUNS that do no more than that
+
+
 def plain_type(t):
     """Can values of this type hold no object of an unknown class?"""
     return t in (INT, FLOAT, BOOL, CHAR, STR, BYTES, NONE, CSTR) or head(t) == "array" or type(t) is tuple and t[0] in ("list", "dict", "set", "frozenset", "opt", "tuple") and all(map(plain_type, t[1:]))
@@ -181,6 +184,13 @@ class Effects:
             return all(map(self.tame, i.args))
         return i.op == "load" and self.f.locals[i.mode] == OBJ and all(self.tame(j.args[0]) for b in self.f.blocks for j in b.ins if j.op == "store" and j.mode == i.mode)
 
+    def quiet(self, v):
+        """The same for objects that are only hashed and compared with ==, by methods that do nothing else.  Their fields are read then."""
+        m = getattr(getattr(self.f, "lower", None), "m", None)
+        reads = m.quiet(v.ty) if m is not None else None
+        self.reads |= reads or set()
+        return reads is not None
+
     def change(self, v, field=None):
         return {(o, field) for o in self.of(v)}
 
@@ -224,7 +234,7 @@ class Effects:
             look = i.args
             if m in KEYED and (head(i.args[0].ty) == "dict" and plain_type(i.args[0].ty[1]) or self.module(i.args[0])):
                 look = i.args[1:2]
-            if m in RUNS and not all(self.tame(a) for a in look if not isinstance(a, Const) and is_ref(a.ty)):
+            if m in RUNS and not all(self.tame(a) or m in HASHES and self.quiet(a) for a in look if not isinstance(a, Const) and is_ref(a.ty)):
                 self.reads.add(None)
                 self.runs = True
                 r.add((OUT, None))

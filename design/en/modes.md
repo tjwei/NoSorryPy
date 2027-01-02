@@ -16,6 +16,22 @@ A mode is a statement ("this function executes no Python code"). The compiler pr
 | `thread_safe` | the GIL can be released during execution: to other threads, the whole call looks as if it completed in an instant, see [threads.md](threads.md) | |
 | `consistent` | the premises of the function do not contradict one another, see [Premises](#premises) | |
 
+## Strict and relaxed: where a premise comes from
+
+*Decided on 2027-01-02, not built yet.*
+
+Some things that CPython does are an accident of how it is made: the order of a set, the moment at which an object goes away, whether two equal constants are one object. Others are promised by the language, but not everybody needs them: floats are added one after the other. To keep them can cost speed. In C, adding 4,096 floats in order takes 6 to 8 times as long as in any order, since the processor cannot add several at once.
+
+This is not a second compiler and not one big switch such as `-ffast-math`. An optimisation is a theorem: *if P holds, the fast version does the same.* What differs is only where P comes from:
+
+1. **It is proved.** Then the fast version is used in strict mode too, and nobody has to allow anything. If no class involved has a `__del__` or a weak reference, the moment of release cannot be seen. If floats are known to be whole numbers, and every partial sum stays below 2**53, they can be added in any order.
+2. **It is tested while the program runs.** If it does not hold, the strict version runs. The answer is the same.
+3. **The user grants it**, by name: `@native(relax="float_order")`. Only here can the answer differ, and `explain` has to say which premises were granted and where they were used.
+
+The compiler tries them in this order. So a better prover makes strict programs faster, and a relaxed premise that can be proved is not a relaxation any more. Each premise has a name of its own and can be combined with any others; strict is the default. What is promised by the language is never part of a general "relaxed" setting.
+
+Before a premise gets a switch, its cost is measured: leaving out all checks for overflow and indices gained only 8%, so those stay.
+
 ## Three ways to name them
 
 **Written on a function or a block** (like Numba):

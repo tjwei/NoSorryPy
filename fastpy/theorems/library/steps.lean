@@ -65,3 +65,9 @@ end Steps
 
 abbrev Statement := Steps.Statement
 theorem proof : Statement := Steps.proof
+
+open Steps in
+/-- The premise can be met by a program that does something and calls another function -/
+theorem possible : ∃ P : Prog, check [0, 3] P = true ∧ Trace P 0 [0, 3] :=
+  ⟨[[.does 0, .call 1], [.does 3]], by decide,
+    .call (t := [0]) (u := [3]) (g := 1) (.does (t := []) .start rfl (.head _)) rfl (.tail _ (.head _)) (.does (t := []) .start rfl (.head _))⟩

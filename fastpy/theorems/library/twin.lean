@@ -37,3 +37,8 @@ end Twin
 
 abbrev Statement := Twin.Statement
 theorem proof : Statement := Twin.same
+
+open Twin in
+/-- The premise can be met: one block, and two copies of it that jump to each other -/
+theorem possible : ∃ (p : Bool → Unit) (c : Code Unit Nat Nat) (d : Code Bool Nat Nat), Copies p c d ∧ (run d 2 true 0).2.1 = [0, 1] :=
+  ⟨fun _ => (), fun _ s => (s + 1, [s], some ()), fun m s => (s + 1, [s], some (!m)), fun _ _ => rfl, rfl⟩

@@ -77,6 +77,17 @@ Before this change, holes in the translation were fixed. For example, in Python 
 | `any_of_list` | `any([...])` | `any(...)`, stops at the first true | 4.7 |
 | `in_list` | `x in [...]` | stops once found | 2.3 |
 | `distinct` | `len(set(...))` | uses a 64-bit mask when the numbers are close together | 1.2 |
+| `in_range_from` | `x in range(a, b)` | `a <= x < b` | 9.6 |
+| `in_range` | `x in range(n)` | `0 <= x < n` | 9.6 |
+| `some_item` | `len([...]) > 0` | stops at the first item | 3.9 |
+| `no_item` | `len([...]) == 0` | stops at the first item | 3.7 |
+| `first_item` | `[...][0]` | stops at the first item | 3.6 |
+| `greatest_of_list` | `max([...])` | no list built | 2.2 |
+| `least_of_list` | `min([...])` | no list built | 2.2 |
+| `power_of_two` | `2 ** n` | `1 << n` | 2.0 |
+| `any_of_list_whole` | `any([...])` | no list built; every item is computed, as one may raise an exception | 2.1 |
+| `all_of_list_whole` | `all([...])` | the same | 1.5 |
+| `in_list_whole` | `x in [...]` | the same | 1.1 |
 | `push` | loop over a generator | the generator calls the loop body directly | see below |
 | `stack` | objects that ask the system for memory every time | placed in the function's own space and reused | see below |
 | `lend` | handing a stack object to a function required moving it to the heap first | handed over directly; moved only when the function really wants to keep it | see the `stack` section |
@@ -86,6 +97,29 @@ Before this change, holes in the translation were fixed. For example, in Python 
 | `region` | objects that a part of a function has made are freed one by one | their memory goes back in one step | see "Objects that go together" |
 | `borrow` | a local variable that points to an object someone else already holds still increments and decrements the reference count | no counting, used directly | see "Variables that do not count" |
 | `apart` | a variable whose value is a tuple or None creates a tuple on every assignment | one variable per item | see below |
+
+### Which ones to add: count first
+
+On 2027-01-02 the library grew from 9 to 20 rules about expressions. What to add was not guessed. We counted in the standard library and the packages installed on one machine, 7,027 files with 2.5 million lines:
+
+| Written | Places | What was done |
+|---|--:|---|
+| `len([...])` | 137 | `count` had only worked for numbers; mostly the items are strings or objects. The item type `Any` is new: nothing is known about such an item, so a rule can count it, leave it out or give it back, but not compute with it |
+| `len([...]) > 0` | 114 | `some_item` |
+| `2 ** n`, where n is no constant | 64 | `power_of_two` |
+| `sum`, `max`, `min` of a list comprehension | 50 | `greatest_of_list`, `least_of_list` |
+| `any`, `all`, `in` with a list comprehension | 32 | In all 32 an item might raise an exception, so that the rule which stops early could not be used. The versions called `_whole` compute every item |
+| `x in range(a, b)` | few | 283 times slower than `a <= x < b`, so it was added all the same |
+
+Just as useful is what was **not** added: `x ** 2`, `max(lo, min(x, hi))`, `x // 8` and `x % 8` are already as fast as what one would write by hand. `not [...]` (15 places) and `xs.count(x) > 0` (3) are slow, but rare.
+
+These are places where the text fits. Whether the types fit is known only when a program is compiled, and much of this code has no annotations.
+
+### The premises must be possible
+
+The theorems about passes have premises. If nothing can meet them, the theorem is true and says nothing. This happens: the authors of a [verified compiler for WebAssembly](https://arxiv.org/abs/2612.42643) report that a first version, with a proof of 100 thousand lines, had a premise that was false for every compiled module. Ours had never been checked for it. Now each of them has a second theorem, `possible`: an example that meets all the premises and really does something, such as two iterations that write, or a thread that changes an item while another one reads its copy. All 16 could be proved. Without `possible` there is no certificate.
+
+For the rules about expressions this is not needed: one that always gives up is not faster, so it is not used.
 
 `distinct` was originally hard-coded in the compiler and is now replaced by a theorem; the speed of nqueens is unchanged.
 

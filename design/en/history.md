@@ -147,6 +147,15 @@ Errors found on the way, all of them older than this round:
 
 How it was tested: random dataclasses (fields, defaults, options, ways to call) in both modes against the same program without fastpy; ten values of four classes with every operator, including the order in which the methods are called. Eight safeguards were taken away one by one, and a test failed each time.
 
+## 2027-01-02: objects as keys, and a larger library
+
+- **Objects with an `__eq__` of their own** can be keys of compiled dicts and items of sets: 1.6 and 2.9 ms instead of 8.6 and 6.1 to 7.7 for two small programs with dataclass keys. The compiler has to see that `__eq__` and `__hash__` only look at fields, and that those fields do not change later: where CPython finds an object whose hash has changed depends on its table, and ours is another one. A random test found that; we had not thought of it. An old crash was found too: an `__eq__` that empties the dict that is being searched.
+- **The library of lemmas** grew from 9 to 20 rules, chosen by counting in real programs: [the numbers](theorems.md#which-ones-to-add-count-first). The counting showed more than what was missing: the rules that were there could hardly be used, as they wanted numbers, and items that raise no exception.
+- A rule that returned from inside a loop was not seen as one that stops early. No rule of the library was like that, but one could have been added.
+- `2 ** n` left the whole function to Python, since it is a float if n is negative. Now it is an int as long as n is not negative.
+- **Every theorem about a pass now proves that its premises can be met.** The idea came from a paper on a verified compiler.
+- `b"abc" * 0` gave the one empty `bytes` object, where CPython makes a new one. Only `is` shows that; a random test did.
+
 ## Lessons
 
 Most of these cost a day or a wrong claim:
@@ -161,3 +170,5 @@ Most of these cost a day or a wrong claim:
 8. **A correct fix in a path that is rarely taken can slow down the one that is taken always.**
 9. **Test on every Python that is supported.** A function of CPython that needed no GIL in 3.14.4 needed it in 3.14.11.
 10. **Measure on a quiet machine**, and say on which one.
+11. **Count in real programs before adding an optimisation**, and count again how often it can be used there.
+12. **Look whether a file exists before writing it, in a step of its own.** Two old tests were overwritten by new ones; git had both.

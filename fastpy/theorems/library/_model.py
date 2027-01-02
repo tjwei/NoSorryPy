@@ -189,3 +189,59 @@ def constants(a: int) -> bool:
     if a < 0:
         return False
     return True
+
+
+def power(a: int, b: int) -> int:
+    return (a % 41 - 20) ** (b % 12 - 3)
+
+
+def numbers_from(a: int, b: int) -> int:
+    s = 5
+    for i in range(a, a + b % 20 - 4):
+        s = s * 3 + i
+    return s
+
+
+def size_of_range_from(a: int, b: int) -> int:
+    return len(range(a, a + b % 20 - 4)) * 1000 + sum(range(a, a + b % 20 - 4))
+
+
+def is_in_a_range_from(a: int, b: int, n: int) -> bool:
+    return b + n % 9 - 3 in range(b, b + a % 20 - 4)
+
+
+def size_of_anything(xs: Items[Any]) -> int:
+    return len(xs) * 10 + len(list(xs))
+
+
+def one_of_anything(xs: Items[Any], k: int) -> Any:
+    return xs[k % 9 - 4]
+
+
+def first_of_anything(xs: Items[Any]) -> Any:
+    for x in xs:
+        return x
+    raise GiveUp
+
+
+def smallest_number(xs: Items[Num]) -> Num:
+    return min(xs)
+
+
+def greatest_number(xs: Items[Num]) -> Num:
+    return max(xs)
+
+
+def is_key_in(x: Key, xs: Items[Key]) -> bool:
+    return x in xs
+
+
+def place_of_key(x: Key, xs: Items[Key]) -> int:
+    n = 0
+    for y in xs:
+        if x == y:
+            break
+        if not x != y:
+            n = n + 1000
+        n = n + 1
+    return n

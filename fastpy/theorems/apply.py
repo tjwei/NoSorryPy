@@ -107,7 +107,7 @@ def candidates(e, made):
     for r in library().values():
         if isinstance(r, Rule) and shape(r.pattern) == k:
             found = {}
-            if match(r.pattern, e, r, found, made):
+            if match(r.pattern, e, r, found, made) and not all(isinstance(x, ast.Constant) for x in found.values()):       # (2 ** 32 is a constant)
                 yield r, found
 
 

@@ -464,6 +464,11 @@ class Unit:
                 wanted = {n for n, _ in getattr(i.node, "fp_goals", ())} | getattr(i.fn, "__fp_goals__", set())
                 if wanted and i.jf not in self.core:
                     raise NotProved(f"{i.name}: {', '.join(sorted(wanted))} is not proved: {units.why.get(i.name) or i.bad or 'it is not compiled (every parameter needs a type)'}")
+            for i in () if self.exact else self.fns.values():
+                if i.jf not in self.core and not i.bad and "Python has to call them" in units.why.get(i.name, ""):        # (see Module.quiet)
+                    i.bad, i.passed = units.why[i.name], 3
+                    i.jf.hook = self.hook
+                    self.size, self.had = len(self.globals), set(self.globals)
             if self.exact:                               # the rest stays in Python: the older compiler would raise OverflowError
                 for i in self.fns.values():
                     if i.jf not in self.core:
@@ -531,6 +536,11 @@ _overriders = {}                                     # method name -> Python cla
 def overridden(name):
     """Must a call of this method look at the type of the object, although no native class below has another one?"""
     return bool(_overriders.get(name))
+
+
+def overriders(name):
+    """Those classes"""
+    return list(_overriders.get(name, ()))
 
 
 def _class_hook(cls, name):

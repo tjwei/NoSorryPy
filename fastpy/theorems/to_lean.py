@@ -11,7 +11,7 @@ TYPES = {"int": "Int", "bool": "Bool"}
 TOTAL = {"len": "Py.len", "set": "Py.toSet", "range": "Py.range", "any": "Py.any", "all": "Py.all", "sorted": "Py.sorted", "list": "id", "sum": "Py.Num.sum"}
 PARTIAL = {"min": "Py.least", "max": "Py.greatest"}
 INFIX = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}
-DIVIDE = {ast.FloorDiv: "Py.floordiv", ast.Mod: "Py.mod", ast.LShift: "Py.shl", ast.RShift: "Py.shr"}
+DIVIDE = {ast.FloorDiv: "Py.floordiv", ast.Mod: "Py.mod", ast.LShift: "Py.shl", ast.RShift: "Py.shr", ast.Pow: "Py.pow"}
 BITS = {ast.BitAnd: "Py.band", ast.BitOr: "Py.bor"}
 FUNCTIONS = {*TOTAL, *PARTIAL}
 COMPARE = {ast.Lt: "<", ast.LtE: "≤", ast.Gt: ">", ast.GtE: "≥", ast.Eq: "=", ast.NotEq: "≠"}
@@ -24,8 +24,8 @@ class NoMeaning(Exception):
 def type_of(a):
     if isinstance(a, ast.Subscript) and isinstance(a.value, ast.Name) and a.value.id == "Items" and isinstance(a.slice, ast.Name):
         return f"Py.Items {TYPES.get(a.slice.id, 'T')}"
-    if isinstance(a, ast.Name) and a.id in TYPES:
-        return TYPES[a.id]
+    if isinstance(a, ast.Name) and (a.id in TYPES or a.id == "Key"):
+        return TYPES.get(a.id, "T")
     raise NoMeaning(f"the type {ast.unparse(a) if a else 'of a parameter'}")
 
 
@@ -64,6 +64,8 @@ def expr(e):
             return f"({TOTAL[e.func.id]} {a})"
         if e.func.id in PARTIAL:
             return f"(← {PARTIAL[e.func.id]} {a})"
+    if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "range" and not e.keywords and len(e.args) == 2:
+        return f"(Py.rangeFrom {expr(e.args[0])} {expr(e.args[1])})"
     raise NoMeaning(ast.unparse(e))
 
 
@@ -118,7 +120,10 @@ def definition(f, name):
     """Lean text for one function; its parameters; is it about any kind of numbers?"""
     ps = [(a.arg, type_of(a.annotation)) for a in f.args.args]
     head = "".join(f" ({x} : {t})" for x, t in ps)
-    generic = " {T : Type} [Py.Num T]" if any(t.endswith(" T") for _, t in ps) else ""
+    kinds = {ast.unparse(a.annotation) for a in f.args.args}             # of an item that is Any, nothing is known: it can only be counted, left out or given back; a Key can be compared
+    generic = " {T : Type} [Py.Num T]" if "Items[Num]" in kinds else " {T : Type}" if "Items[Any]" in kinds else " {T : Type} [DecidableEq T]" if kinds & {"Key", "Items[Key]"} else ""
+    if len({x for x in ("Num", "Any", "Key") if any(x in k for k in kinds)}) > 1:
+        raise NoMeaning("two kinds of unknown items")
     names = {x for x, _ in ps}
     return [f"def {name}{generic}{head} : Option {TYPES.get(ast.unparse(f.returns), 'T')} := do", *block(f.body, set(names), frozenset(names))], ps, generic + head
 
@@ -129,7 +134,7 @@ def parts(f):
     out, called = set(), {id(n.func) for n in ast.walk(f) if isinstance(n, ast.Call)}
     for n in (n for b in f.body for n in ast.walk(b)):
         if isinstance(n, ast.Call):
-            out.add(f"{ast.unparse(n.func)}()")
+            out.add(f"{ast.unparse(n.func)}()" + (f" of {len(n.args)}" if len(n.args) > 1 else ""))
         elif isinstance(n, ast.Constant):
             out.add(f"a constant {type(n.value).__name__}")
         elif isinstance(n, ast.Compare):

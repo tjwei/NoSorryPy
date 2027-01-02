@@ -597,6 +597,7 @@ class Module:
         self.loose_joins = set()                     # ids of the arguments of str.join that hold objects
         self.leaves = {}                             # function -> does it change nothing and call nobody?  See lower.py
         self.settled = {}                            # id of an `if` -> is its test always true, or never?
+        self.sets = None
         self.tree, self.file, self.diags, self.types, self.funcs, self.classes, self.calls = tree, file, [], {}, {}, {}, {}
         self.ext, self.extfn = {}, {}                # names of other modules, and of functions in them, whose results we know the type of
         self.consts, self.math, self.mathfn = {}, set(), {}
@@ -686,6 +687,77 @@ class Module:
         self.rounds()
         self.find_writes()
         self.diags.sort(key=lambda d: (d.line, d.col))
+
+    def quiet(self, t, seen=()):
+        """What is read when a value of this type is hashed, or compared with one that it may be equal to: {(class, field)}.
+        None if that may do anything else: then it matters how often it happens, and nobody knows what has changed after it;
+        or if the fields change after __init__: where Python finds an object whose hash is another one now depends on its table."""
+        if t in (INT, FLOAT, BOOL, CHAR, STR, BYTES, NONE, "?"):
+            return set()
+        if type(t) is tuple and head(t) in ("list", "dict", "set", "frozenset", "opt", "tuple"):
+            parts = [self.quiet(x, seen) for x in t[1:]]
+            return None if None in parts else set().union(*parts)
+        if head(t) != "obj" or t[1] not in self.classes:
+            return None
+        if t[1] in seen:
+            return set()
+        names, out = ("__eq__", "__hash__"), set()
+        if self.values is not None:
+            from ..engine import overriders
+            if any(issubclass(x, self.values.get(t[1], object)) for n in names for x in overriders(n)):
+                return None
+        for c in {id(c): c for x in self.classes[t[1]].below() for c in x.mro()}.values():
+            own = [c.methods.get(n) for n in names if n in c.methods]
+            if any(s is None or not (getattr(s.node, "fp_made", False) or self.only_looks(s.node, c)) for s in own):
+                return None
+            if own and not (c.record is not None and c.record.flags["frozen"]) and self.assigned_fields(c):
+                return None
+            if own:
+                for k, u in c.fields.values():
+                    below = self.quiet(u, (*seen, t[1]))
+                    if below is None:
+                        return None
+                    out |= below | {k}
+        return out
+
+    def assigned_fields(self, c):
+        """Does the module give a field of c, or one with the same name, another value, other than in __init__?"""
+        if self.sets is None:
+            self.sets = set()                        # (class whose method says self.x = ..., or None, and x)
+
+            def visit(n, cls, me):
+                if isinstance(n, ast.ClassDef):
+                    cls, me = n.name, None
+                elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and cls is not None and me is None:
+                    me = n.args.args[0].arg if n.args.args else ""
+                    if n.name == "__init__":
+                        me = me, "init"
+                elif isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load):
+                    mine = isinstance(n.value, ast.Name) and n.value.id == (me[0] if type(me) is tuple else me)
+                    if not (mine and type(me) is tuple):
+                        self.sets.add((cls if mine else None, n.attr))
+                elif isinstance(n, ast.Name) and n.id in ("setattr", "delattr"):
+                    self.sets.add((None, None))
+                for x in ast.iter_child_nodes(n):
+                    visit(x, cls, me)
+            visit(self.tree, None, None)
+        kin = {None, *(x.name for x in (*c.mro(), *c.below()))}
+        return (None, None) in self.sets or any(x in c.fields and k in kin for k, x in self.sets)
+
+    def only_looks(self, f, c):
+        """Does the method f only compare and hash fields?"""
+        params = {a.arg for a in f.args.args}
+
+        def good(n):
+            if isinstance(n, ast.Attribute):
+                return isinstance(n.value, ast.Name) and n.value.id in params and (n.attr in c.fields or n.attr == "__class__")
+            if isinstance(n, ast.Call):
+                return isinstance(n.func, ast.Name) and n.func.id in ("hash", "isinstance", "type", "int", "bool") and n.func.id not in self.top and not n.keywords and all(map(good, n.args))
+            if isinstance(n, ast.Name):
+                return n.id in params or n.id in self.classes or n.id == "NotImplemented" and n.id not in self.top
+            return isinstance(n, (ast.Return, ast.If, ast.Pass, ast.Expr, ast.Compare, ast.BoolOp, ast.UnaryOp, ast.BinOp, ast.IfExp, ast.Tuple, ast.Constant)) \
+                and all(good(x) for x in ast.iter_child_nodes(n) if isinstance(x, (ast.expr, ast.stmt)))
+        return not f.decorator_list and not f.args.vararg and not f.args.kwarg and not f.args.kwonlyargs and not f.args.defaults and all(map(good, f.body))
 
     def hold(self, tree, count, values):
         """Module variables that are assigned once: compiled code refers to the object itself.  Whoever loads the code watches for a new value.
@@ -1250,6 +1322,11 @@ class Checker:
                     self.err("unknown-type", n, f"the type of '{n.id}' is not known here", f"declare it first: {n.id}: int")
                 elif self.sig.ret != "?":
                     self.m.used_ret[self.m.calls[id(n)][1].name] = "?"
+        if not any(d.severity == "error" for d in self.m.diags) and any("__eq__" in c.methods or "__hash__" in c.methods for c in self.m.classes.values()):
+            for n in ast.walk(self.sig.node):        # also where the type comes from elsewhere
+                t = self.vars.get(n.id) if isinstance(n, ast.Name) else self.m.types.get(id(n))
+                if t is not None and self.bad_keys(t) and not self.hashable(self.bad_keys(t), n):
+                    break
         self.sig.locals = self.vars
         if self.m.exact and not any(d.severity == "error" for d in self.m.diags):
             self.fractions()
@@ -1986,6 +2063,7 @@ class Checker:
 
     def stands(self, rule, found, t):
         """Do the expressions have the types of the parameters?"""
+        keys = set()
         for x, e in found.items():
             want = rule.params[x]
             if x in rule.items:
@@ -1997,11 +2075,14 @@ class Checker:
                 self.proving = False
                 bad = len(self.m.diags) != len(saved)
                 self.m.diags[:] = saved
-                if bad or have not in {"Items[int]": (INT,), "Items[bool]": (BOOL,), "Items[Num]": (INT, FLOAT)}[want]:
+                if bad or have not in {"Items[int]": (INT,), "Items[bool]": (BOOL,), "Items[Num]": (INT, FLOAT), "Items[Any]": (have,) if have is not None else (), "Items[Key]": (INT, STR, BYTES)}[want]:
                     return False
+                keys |= {have} if want == "Items[Key]" else set()
+            elif want == "Key":
+                keys.add(self.m.types.get(id(e)))
             elif self.m.types.get(id(e)) != {"int": INT, "bool": BOOL}[want]:
                 return False
-        return True
+        return len(keys) < 2                         # (things of one type)
 
     def s_Answer(self, s):
         self.answers.add(self.expr(s.value))
@@ -2264,11 +2345,39 @@ class Checker:
         if o == "Pow":
             r = e.right if isinstance(e, ast.BinOp) else e.value
             if not (isinstance(r, ast.Constant) and type(r.value) is int):
+                if self.m.exact and not isinstance(r, ast.UnaryOp) or self.not_negative(r):     # (exact: the lowering looks, and leaves 2 ** -1 to Python)
+                    return INT
                 if self.m.soft:
                     return self.dynamic(e)
                 self.err("type", e, "int ** int may be an int or a float; the exponent must be a constant >= 0", "write float(x) ** y for a float result")
                 return None
         return INT
+
+    def not_negative(self, e):
+        """Can one see that the int e is never below 0?"""
+        f = self.not_negative
+        if isinstance(e, ast.Constant):
+            return type(e.value) in (int, bool) and e.value >= 0
+        if isinstance(e, ast.BinOp):
+            if isinstance(e.op, ast.BitAnd):
+                return f(e.left) or f(e.right)
+            if isinstance(e.op, ast.Mod):
+                return isinstance(e.right, ast.Constant) and f(e.right)
+            return isinstance(e.op, (ast.Add, ast.Mult, ast.FloorDiv, ast.RShift, ast.LShift, ast.BitOr)) and f(e.left) and f(e.right)
+        if isinstance(e, ast.IfExp):
+            return f(e.body) and f(e.orelse)
+        if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and not e.keywords and self.builtin_(e.func.id):
+            return e.func.id in ("len", "abs") or len(e.args) > 1 and (e.func.id == "max" and any(map(f, e.args)) or e.func.id == "min" and all(map(f, e.args)))
+        if isinstance(e, ast.Name) and e.id not in {a.arg for a in ast.walk(self.sig.node) if isinstance(a, ast.arg)} and self.builtin_("range"):
+            at = [n for n in ast.walk(self.sig.node) if isinstance(n, ast.Name) and n.id == e.id and not isinstance(n.ctx, ast.Load)]
+            loops = [n for n in ast.walk(self.sig.node) if isinstance(n, (ast.For, ast.comprehension)) and isinstance(n.target, ast.Name) and n.target.id == e.id]
+            return len(at) == len(loops) > 0 and e.id not in self.shared_names() and all(
+                isinstance(n.iter, ast.Call) and isinstance(n.iter.func, ast.Name) and n.iter.func.id == "range" and len(n.iter.args) in (1, 2)
+                and (len(n.iter.args) == 1 or f(n.iter.args[0])) for n in loops)
+        return False
+
+    def shared_names(self):
+        return {x for n in ast.walk(self.sig.node) if isinstance(n, (ast.Global, ast.Nonlocal)) for x in n.names}
 
     def e_BinOp(self, e, want):
         want = want if isinstance(e.op, (ast.Mult, ast.Add)) and head(want) in ("list", "any") else None
@@ -2480,11 +2589,22 @@ class Checker:
         a, b = self.items(e, e.keys, k, "dict"), self.items(e, e.values, v, "dict")
         return a and b and self.hashable(("dict", a, b), e)
 
+    def bad_keys(self, t):
+        """A dict or set in the type t whose keys are no good"""
+        if type(t) is not tuple or t[0] not in ("list", "dict", "set", "frozenset", "opt", "tuple"):
+            return None
+        if t[0] in ("dict", "set", "frozenset") and self.has_object(t[1]) and self.m.quiet(t[1]) is None:
+            return t
+        return next(filter(None, map(self.bad_keys, t[1:])), None)
+
+    def has_object(self, t):
+        return head(t) == "obj" or type(t) is tuple and t[0] in ("list", "dict", "set", "frozenset", "opt", "tuple") and any(map(self.has_object, t[1:]))
+
     def hashable(self, t, e):
         def good(k):
-            return k in (INT, FLOAT, BOOL, STR, BYTES, "?") or is_tuple(k) and all(map(good, k[1:])) or is_opt(k) and good(k[1]) or k == ANY or head(k) == "frozenset" or head(k) == "obj" and not self.method(k, "__eq__")
+            return k in (INT, FLOAT, BOOL, STR, BYTES, "?") or is_tuple(k) and all(map(good, k[1:])) or is_opt(k) and good(k[1]) or k == ANY or head(k) == "frozenset" and (k[1] == ANY or good(k[1])) or head(k) == "obj" and self.m.quiet(k) is not None
         if not good(t[1]):
-            self.err("type", e, f"{show(t[1])} cannot be a key", "" if head(t[1]) != "obj" else "a class with __eq__ is not supported here yet")
+            self.err("type", e, f"{show(t[1])} cannot be a key", "" if not self.has_object(t[1]) else "its __eq__ and __hash__ may do more than compare fields, or the fields change later, so that Python has to call them")
             return None
         return t
 

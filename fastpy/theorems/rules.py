@@ -47,8 +47,10 @@ class Rule:
         self.builtins = {n.id for f in (self.before, self.after) for b in f.body for n in ast.walk(b) if isinstance(n, ast.Name)} - self.locals - set(self.params) - {"GiveUp"}
         # may it leave items unread?  Then none of them may be one that raises an exception
         first = [e for b in self.after.body for e in ([b.iter] if isinstance(b, ast.For) else [b])]          # what is certainly evaluated, if nothing returns before
-        self.lazy = bool(self.items) and (sum(isinstance(n, ast.Return) for n in ast.walk(self.after)) > 1 or any(isinstance(n, ast.Break) for n in ast.walk(self.after)) or
-                                          bool({"any", "all"} & {n.id for n in names}) or not all(any(isinstance(n, ast.Name) and n.id == x for e in first if not isinstance(e, ast.If) for n in ast.walk(e)) for x in self.items))
+        self.lazy = bool(self.items) and (sum(isinstance(n, ast.Return) for n in ast.walk(self.after)) > 1 or
+                                          any(isinstance(n, ast.Return) for l in ast.walk(self.after) if isinstance(l, ast.For) for n in ast.walk(l)) or
+                                          any(isinstance(n, ast.Break) for n in ast.walk(self.after)) or
+                                          bool({"any", "all"} & {n.id for n in ast.walk(self.after) if isinstance(n, ast.Name)}) or not all(any(isinstance(n, ast.Name) and n.id == x for e in first if not isinstance(e, ast.If) for n in ast.walk(e)) for x in self.items))
 
     def proof(self):
         with open(self.path.removesuffix(".py") + ".lean") as f:
@@ -64,7 +66,8 @@ class Rule:
 
 
 class Pass:
-    """A theorem about a transformation that is a pass of the compiler: name.lean alone, which proves `Statement` about a model of its own"""
+    """A theorem about a transformation that is a pass of the compiler: name.lean alone, which proves `Statement` about a model of its own, and with `possible`
+    that its premises can be met: what has premises that nothing meets is true, and says nothing."""
     source = ""
 
     def __init__(self, path):
@@ -79,7 +82,7 @@ class Pass:
         if more:
             with open(os.path.join(HOME, "model.lean")) as f:
                 more = f.read() + "\n" + more
-        return f"{more}{self.lean}\ntheorem checked : Statement := proof\n#print axioms checked\n"
+        return f"{more}{self.lean}\n#print axioms possible\ntheorem checked : Statement := proof\n#print axioms checked\n"
 
 
 def key(rule):

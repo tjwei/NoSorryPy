@@ -49,15 +49,17 @@ for r in rules.every():
     if isinstance(r, rules.Rule):
         by = rules.certificates(os.path.dirname(r.path)).get(r.name, {}).get("by")
         expect(f"{r.name}: {by}, {meaning.missing(r)}", by == ("compared" if meaning.missing(r) else "proof") or by == "compared")
-new = ast.parse("def f(a: int) -> int:\n    return abs(a) ** 2").body[0]
-expect("a new piece has a name of its own", have is None or {"abs()", "Pow"} <= to_lean.parts(new) - have)
+new = ast.parse("def f(a: int) -> int:\n    return abs(a) ^ 2").body[0]
+expect("a new piece has a name of its own", have is None or {"abs()", "BitXor"} <= to_lean.parts(new) - have)
 
 # ---- the model against Python, and wrong models
 WRONG = {
+    "2 ** -1": ("def pow (a b : Int) : Option Int := if b < 0", "def pow (a b : Int) : Option Int := if b < -999"), "a ** b is a * b": ("some (a ^ b.toNat)", "some (a * b.toNat)"),
+    "range(a, b) begins with 0": ("fun (k : Nat) => a + k", "fun (k : Nat) => (k : Int)"), "range(a, b) has b": ("(List.range (b - a).toNat)", "(List.range (b - a + 1).toNat)"),
     "// rounds to zero": ("some (a.fdiv b)", "some (a.tdiv b)"), "the sign of %": ("some (a.fmod b)", "some (a.tmod b)"), "x // 0": ("def floordiv (a b : Int) : Option Int := if b = 0 then none else", "def floordiv (a b : Int) : Option Int := if b = 1234567 then none else"),
     "a set keeps what is twice": ("if x ∈ xs then toSet xs else", "if x ∈ xs then x :: toSet xs else"), "xs[-1]": ("xs[(xs.length + k).toNat]?", "xs[(xs.length + k - 1).toNat]?"), "far to the left": ("else if 0 ≤ xs.length + k then", "else if true then"),
-    "range is one too long": ("(List.range n.toNat)", "(List.range (n.toNat + 1))"), "min is max": ("if b < a then b else a", "if b > a then b else a"), "min of nothing": ("def least : List Int → Option Int\n  | [] => none", "def least : List Int → Option Int\n  | [] => some 0"),
-    "x % 0": ("def mod (a b : Int) : Option Int := if b = 0", "def mod (a b : Int) : Option Int := if b = 1234567"), "max of nothing": ("def greatest : List Int → Option Int\n  | [] => none", "def greatest : List Int → Option Int\n  | [] => some 0"),
+    "range is one too long": ("(List.range n.toNat)", "(List.range (n.toNat + 1))"), "min is max": ("if b < a then b else a", "if b > a then b else a"), "min of nothing": ("def leastInt : List Int → Option Int\n  | [] => none", "def leastInt : List Int → Option Int\n  | [] => some 0"),
+    "x % 0": ("def mod (a b : Int) : Option Int := if b = 0", "def mod (a b : Int) : Option Int := if b = 1234567"), "max of nothing": ("def greatestInt : List Int → Option Int\n  | [] => none", "def greatestInt : List Int → Option Int\n  | [] => some 0"),
     "x << -1": ("def shl (a b : Int) : Option Int := if b < 0", "def shl (a b : Int) : Option Int := if b < -999"), "x >> -1": ("def shr (a b : Int) : Option Int := if b < 0", "def shr (a b : Int) : Option Int := if b < -999"),
     "any of nothing": ("xs.any id", "(xs.any id || xs.isEmpty)"), "| with a negative number": ("| .ofNat m, .negSucc n => .negSucc (Nat.bitwise (fun a b => !a && b) m n)", "| .ofNat m, .negSucc n => .negSucc (Nat.bitwise (fun a b => a && b) m n)"),
     ">> of a negative number": ("some (a.fdiv (2 ^ b.toNat))", "some (a.tdiv (2 ^ b.toNat))"), "& of negative numbers": (".negSucc (m ||| n)", ".negSucc (m &&& n)"), "sorted does nothing": ("xs.mergeSort", "xs"), "all is any": ("xs.all id", "xs.any id"),
@@ -105,5 +107,17 @@ if lean and have:
         finally:
             meaning.tried, certify.compare = tried, compare
             del os.environ["FASTPY_THEOREMS"]
+# ---- the premises of a theorem about a pass have to be possible
+if lean:
+    from fastpy.theorems import certify
+    expect("every pass has a theorem `possible`", all("\ntheorem possible" in r.lean for r in rules.every() if isinstance(r, rules.Pass)))
+    twin = next(r for r in rules.every() if r.name == "twin")
+    text = twin.lean
+    start = text.index("\nopen Twin in\n/--")
+    for what, more, want in ("as it is", text[start:], None), ("none", "", "it needs a theorem `possible`"), ("sorry", "\ntheorem possible : 1 = 2 := sorry\n", "sorryAx"):
+        twin.lean = text[:start] + more
+        why = certify.prove(twin)
+        expect(f"possible, {what}: {why}", why is None if want is None else want in (why or ""))
+    twin.lean = text
 print("test_model:", ("all passed" if ok else "FAILED") + ("" if lean else " (without Lean)"))
 sys.exit(not ok)
