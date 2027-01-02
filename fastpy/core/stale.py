@@ -67,7 +67,7 @@ def loud(m, n):
 def doubt(L, s):
     """May something be replaced in the middle of the statement s (or before it, if Python can never take over) so that a later part of it is wrong?"""
     ast = resume.ast
-    if L.sig.name in L.m.plain:
+    if (L.sig.view or L.sig.name) in L.m.plain:
         return False
     if L.stuck is None:
         L.stuck = any(isinstance(t, tuple) and head(t) == "buf" for t in L.f.locals.values()) or any(isinstance(n, (ast.Lambda, ast.FunctionDef)) and n is not L.sig.node for n in ast.walk(L.sig.node))

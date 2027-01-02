@@ -491,6 +491,7 @@ def defaults_of(f):
 
 
 class Sig:
+    view = None                                      # the name of a second version, see blind.py
     writes = frozenset()                             # parameters whose buffer the function changes, itself or in a call
 
     def __init__(self, node, params, ret, cls=None, static=False):

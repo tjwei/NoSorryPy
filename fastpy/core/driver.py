@@ -160,6 +160,7 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
                 first = [d for d in m.diags if d.severity == "error" and where([d]) & bad]
                 return None, first + [d for d in r[1] if not (d.severity == "error" and where([d]) <= where(first))] if first else r[1], m
         return None, m.diags, m
+    first = lambda ns: {n.removesuffix(blind.VIEW) for n in ns}         # (the functions that these versions belong to)
     bad_ints = set()
     if any(d.severity == "error" for d in m.diags):
         return failed()
@@ -180,11 +181,11 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
             m.diags[:] = known
         funcs = Funcs()
         funcs.table = m.table
-        for n, s in m.funcs.items():
+        for n, s in {**m.funcs, **m.views}.items():
             if old is not None and n not in again:
                 funcs[n] = old[n]
                 continue
-            L = Lower(m, s, reaches(n, n))
+            L = Lower(m, s, reaches(s.name, s.name))
             f = funcs[n] = L.f
             f.given = L.given
             passes.prune(f)
@@ -203,7 +204,7 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
             if old is None or n in again:
                 passes.items(f, funcs)
         return funcs
-    m.blind, m.blind_values, m.half, m.looked = blind.find(m) if m.strict_float else (set(), set(), set(), set())
+    blind.find(m)
     funcs = lowered()
     if meaning:
         return funcs, m.diags, m
@@ -224,7 +225,7 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
     if m.exact:
         kinds = {n: c for n, c in m.classes.items() if n != MODULE}
         memo = {}
-        doubted = m.doubted - m.boxed.keys()         # (those can also stay in Python)
+        doubted = {n for n in m.doubted if n not in m.boxed}         # (those can also stay in Python)
         m.sums, bad, m.fields = exact.analyse(funcs, m.table, kinds, m.seen, memo, doubted)
         if bad.keys() & doubted:                     # better without that than not compiled
             m.plain |= bad.keys() & doubted
@@ -234,10 +235,10 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
                 del memo[k]
             m.sums, bad, m.fields = exact.analyse(funcs, m.table, kinds, m.seen, memo)
         for n, why in bad.items():
-            m.error("inexact", m.funcs[n].node, f"'{n}' may not give Python's answer: {why}")
+            m.error("inexact", (m.funcs.get(n) or m.views[n]).node, f"'{n.removesuffix(blind.VIEW)}' may not give Python's answer: {why}")
         if bad:
-            bad_ints |= bad.keys()
-            return failed(bad.keys())
+            bad_ints |= first(bad)
+            return failed(first(bad))
     elif m.soft:
         m.sums = exact.outdated(funcs, m.table, {n: c for n, c in m.classes.items() if n != MODULE})
     if chosen_fns and m.exact and frames.ON:

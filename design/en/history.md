@@ -224,6 +224,31 @@ A trap: a method that a class in ordinary Python overrides got `3.0` for `3`. Wh
 
 **Other traps:** the tree was changed in place, so that the old meaning stayed after `defaultdict` had been replaced; and `x += 'a'` must say `+=` in its error.
 
+## 2027-01-03: results that may be an int, and a hole in the proof
+
+`def force(...) -> float: if self.mass == 0: return 0` is common: of 138 functions with `-> float` in the installed packages, 6 return an int constant, and 28 of 338 `float` parameters have an int as default. In strict exact mode each such `0` sent the caller to Python, about 500 ns each time.
+
+- **A second version of the function.** Calls whose value is used only where nobody can tell 0 from 0.0 go to a copy in which `return 0` gives `0.0`. Python and all other callers use the first one. Each call is judged for itself.
+- **Zero plus zero.** Two values that may be ints are no float together, but a sum is right if one of them can only be 0. So `fx, fy = 0, 0` with `fx += node.force()` is covered. Products are not: `0 * -1` is `0`, and `0.0 * -1.0` is `-0.0`.
+- **Calls from Python** with a small int for such a parameter: 690 -> 41 ns.
+- Methods were taken to override each other if they had the same name, so that any two `__init__` got in each other's way. Now the classes have to be related.
+
+| strict mode | before | now | with `int_as_float` |
+|---|---|---|---|
+| barnes_hut | 1160 ms | 9.6 ms | 9.3 ms |
+| chaos | 2.60 ms | 1.33 ms | 1.35 ms |
+| go | 10.2 ms | 10.5 ms | 6.8 ms |
+| spectral_norm | 20 ms | 20 ms | 0.56 ms |
+| raytrace | 119 ms | 119 ms | 1.87 ms |
+
+What is left: `[1] * n` for a `list[float]` (spectral_norm), tuples of ints in fields and in `**kwargs` (raytrace), and counting up from an int (go), which needs a bound.
+
+**The hole.** The old rule said that `w - f()` cannot show whether `w` is 0 or 0.0, as `f()` is a float. But `f` may return an int. Python then goes on from that point with `0.0` for `w`, and `0.0 - 0` is not `0 - 0`. A new random test found it. A float *in this code* and a float *whatever happens* are now two different things, and the rule asks for the second. The same test showed that functions which can return an int for a float were not marked as such, so that an outer function could return the result of an inner one. Both mistakes were in the version before.
+
+Some of the new cases tested nothing at first: two functions of the test had never been compiled. The test now checks that.
+
+**Does it compile itself?** A renamed copy of the compiler was compiled: 54 files, 1651 functions, in 8.5 s (the mode for ordinary Python, without native ints). Running that way, it compiled nqueens, fannkuch, go and deltablue with the same results as under CPython. It was not faster: 19.6 against 18.3 s. Two copies of the runtime in one process need more thread-local memory than glibc reserves, so that `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=65536` was necessary.
+
 ## Lessons
 
 Most of these cost a day or a wrong claim:

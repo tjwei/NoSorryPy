@@ -9,7 +9,7 @@ import math
 from contextlib import contextmanager, nullcontext
 
 from .check import apart, least, native_storage, MATH2, METHODS, MODULE, Default, Given, imports, open_, wide
-from . import rand, resume, stale
+from . import blind, rand, resume, stale
 from .keys import keyed
 from .ir import (ARRAY, LIMITS, ANY, BOOL, BYTES, CHAR, FLOAT, INT, NONE, OBJ, RT, STR, CSTR, ENT, VRT, Block, Const, Func, Instr, Loop, MATH, Temp, ELEM, ELEMS, EXC, SCALAR,
                  dict_kinds, head, is_buf, is_list, is_named, is_opt, is_ref, is_set, is_sub, is_tuple, kind, plain_list, results, show, stored)
@@ -108,7 +108,7 @@ def hands_on(e, f):
 
 class Lower:
     def __init__(self, m, sig, recursive):
-        self.setup(m, sig.name, sig.ret, sig.node.lineno)
+        self.setup(m, sig.view or sig.name, sig.ret, sig.node.lineno)
         self.sure_at = None
         self.given = []                              # [(block, {list: what is known about its items there and in what it dominates})], see assume.py
         self.sig = sig
@@ -124,7 +124,7 @@ class Lower:
             self.declare(x, t, x not in params or x in written or sig.gen)
             if is_tuple(t) and len(t) > 1 and not sig.gen and x in whole and (x not in params or x in written):
                 self.kept[x] = self.declare(f"{x}.=", OBJ)
-        for x in sorted(x for n, x in m.half if n == sig.name):
+        for x in sorted(x for n, x in m.half if n == self.f.name):
             self.half[x] = self.declare(f"{x}.int", BOOL)
             self.emit("store", [Const(False, BOOL)], mode=self.half[x])
         for x, _ in sig.params:
@@ -496,7 +496,7 @@ class Lower:
 
     def was_int(self, value, targets):
         """`targets` have got the int constant `value` as a float: that is noted for those where somebody may look (blind.py)"""
-        for t in targets if id(value) in self.m.blind_values else ():
+        for t in targets if (self.f.name, id(value)) in self.m.blind_values else ():
             if isinstance(t, ast.Name) and t.id in self.half:
                 self.emit("store", [Const(True, BOOL)], mode=self.half[t.id])
 
@@ -1012,6 +1012,7 @@ class Lower:
         if is_ref(t):
             return self.cast(v, want)
         if want == FLOAT and self.m.strict_float and not self.is_sure and not self.later:
+            self.loose = True                        # (also when Python has taken over, it can return an int then)
             self.must(Const(False, BOOL))            # (it would be shown as 2.0 from now on, and Python shows 2)
         if isinstance(v, Const) and t in (INT, BOOL):
             return Const({INT: int, FLOAT: float}[want](v.v), want)
@@ -1138,7 +1139,7 @@ class Lower:
         """known(), what this code takes for granted; or, if that may be out of date by now, name(): the object that Python finds"""
         if not self.doubt:
             return known()
-        self.m.doubted.add(self.sig.name)
+        self.m.doubted.add(self.f.name)
         out, other, here, end = self.result(ty), self.block("other", True), self.block("same"), self.block("found")
         self.cbr(self.rt("stale") if flag is None else flag, other, here)
         self.cur = here
@@ -1350,6 +1351,8 @@ class Lower:
                 vals = self.exprs(s.value.elts, [self.target_type(t) for t in t0.elts], True)
                 for t, v in zip(t0.elts, vals):
                     self.store_to(t, v)
+                for t, e in zip(t0.elts, s.value.elts):
+                    self.was_int(e, [t])
                 return
             if len(s.targets) == 1 and self.count_up(t0, s.value):
                 return
@@ -2772,7 +2775,7 @@ class Lower:
         """e, where a `want` is needed"""
         if want is not None:
             self.settle(e, want)
-            if want == FLOAT and id(e) in self.m.blind_values and self.ty_or_none(e) in (INT, BOOL):
+            if want == FLOAT and (self.f.name, id(e)) in self.m.blind_values and self.ty_or_none(e) in (INT, BOOL):
                 return self.near(self.expr(e))
         self.goal = e, want
         v = self.expr(e)
@@ -2858,7 +2861,8 @@ class Lower:
             return self.konst(("helper", self.sig.node.fp_helpers[x]), ANY)
         if x in self.vty:
             self.chkset(x)
-            if x in self.half and id(e) in self.m.looked:
+            if x in self.half and (self.f.name, id(e)) in self.m.looked:
+                self.loose = True
                 self.must(self.negate(self.load(self.half[x])))
             v = self.narrowed(self.get(x), e)
             if x in self.kept and isinstance(v, Tup):
@@ -3704,6 +3708,7 @@ class Lower:
         if any(isinstance(x, ast.Starred) for x in e.elts):
             vals = [self.pin(self.split(v) if is_tuple(v.ty) else v) for v in self.exprs([x.value if isinstance(x, ast.Starred) else x for x in e.elts], keep=True)]
             return Tup([y for x, v in zip(e.elts, vals) for y in (v.items if isinstance(x, ast.Starred) else [v])], ty)
+        ty = ("tuple", *(FLOAT if (self.f.name, id(x)) in self.m.blind_values else t for x, t in zip(e.elts, ty[1:])))
         return Tup(self.exprs(e.elts, ty[1:]), ty)
 
     def e_Set(self, e):
@@ -4036,7 +4041,7 @@ class Lower:
     # ---- calls
     def call(self, s, vals):
         """Calls a compiled function; vals: one for each parameter."""
-        args = []
+        args, name = [], self.version(self.knode, s).view or s.name
 
         def flat(v):
             if isinstance(v, (Tup, Boxed)):
@@ -4050,13 +4055,17 @@ class Lower:
         other, self.other = self.other, None
         if not self.m.exact and self.refuses(s) and other != "passed":
             return self.refusal(s, args, ret, other)
-        r = self.emit("call", args, None if ret == NONE else ret, s.name, self.err())
+        r = self.emit("call", args, None if ret == NONE else ret, name, self.err())
         self.cur.ins[-1].node = self.knode
         if s.node is not None and s.fixed == len(s.params) and not is_tuple(s.ret) and not any(is_tuple(t) or head(t) == "fn" or is_buf(t) for _, t in s.params):
             self.cur.ins[-1].sig = s
         if r is None:
             return Tup([], s.ret) if is_tuple(s.ret) else NIL
         return self.built(r, s.ret, ret)
+
+    def version(self, e, s):
+        """What the call e of the function s goes to: to its second version, if nobody can tell whether an int is returned (blind.py)"""
+        return self.m.views.get(s.name + blind.VIEW, s) if (self.f.name, id(e)) in self.m.near_calls else s
 
     def built(self, r, t, ret):
         """The result r of a call, which has the type t"""
@@ -4150,6 +4159,7 @@ class Lower:
 
     def near(self, v):
         """The int v for a variable with which nobody can tell 1 from 1.0 (blind.py)"""
+        self.loose = True                            # (if Python does the rest, it is an int there, and may be returned)
         if isinstance(v, Const):
             if abs(v.v) <= 2**53:
                 return Const(float(v.v), FLOAT)
@@ -4160,7 +4170,7 @@ class Lower:
     def arguments(self, given, params, s=None):
         """Values for parameters, evaluated in the order in which they are written; whatever the function does, they stay alive."""
         out, near = [None] * len(given), False
-        blind = lambda k: params[k][1] == FLOAT and self.m.strict_float and (s is FIELDS or s is not None and (s.name, params[k][0]) in self.m.blind)
+        blind = lambda k: params[k][1] == FLOAT and self.m.strict_float and (s is FIELDS or s is not None and (s.view or s.name, params[k][0]) in self.m.blind)
         order = sorted((k for k, a in enumerate(given) if not isinstance(a, Default)), key=lambda k: (given[k].lineno, given[k].col_offset))
         for n, k in enumerate(order):
             if blind(k) and self.ty_or_none(given[k]) in (INT, BOOL):
@@ -4280,14 +4290,14 @@ class Lower:
         if not skip:
             if virtual and isinstance(e.func, ast.Attribute):        # a static method, through an object
                 self.expr(e.func.value)
-            flag, vals = self.out_of_date(), self.arguments(given, s.params, s)
+            flag, vals = self.out_of_date(), self.arguments(given, s.params, self.version(e, s))
             near = self.nearly
             find = lambda: self.make("obj_attr", self.cast(self.variable(s.cls.name), OBJ), self.konst(("const", s.name.rpartition(".")[2]), STR), ty=OBJ) if s.cls else self.variable(s.name)
             return self.looked_up(s.ret, lambda: self.value_of(e, self.call, s, vals), lambda: self.call_as(find(), self.as_written(e, s, given, 0), vals, near), flag)
         o = self.receiver(e.func)
         if not isinstance(e.func.value, ast.Name):
             self.pin(o)
-        flag, vals = self.out_of_date(), [o, *self.arguments(given, s.params[1:], s)]
+        flag, vals = self.out_of_date(), [o, *self.arguments(given, s.params[1:], self.version(e, s))]
         near = self.nearly
         t = self.ty_or_none(e)
         t, shape = t if t is not None else NONE, self.as_written(e, s, given)
@@ -5018,7 +5028,7 @@ class Entry(Lower):
                 self.store(x, r)
                 vals.append(self.emit("bufval", [r], t))
             else:
-                v = self.unbox(o, t)
+                v = self.near_object(o) if (sig.name, p) in m.blind else self.unbox(o, t)
                 if m.soft and "n" in pattern(t)[1:]:
                     self.cbr(self.rt("plain", o, Const(pattern(t), CSTR)), wrong, ok := self.block("typed"))
                     self.cur = ok
@@ -5046,6 +5056,20 @@ class Entry(Lower):
                 self.store("$ret", self.rt("mismatch"))
             b.term = Instr("ret", [self.rt("settle", I(m.soft and m.exact))] if b is bad else [self.load("$ret")])
         self.close()
+
+    def near_object(self, o):
+        """The object o for a parameter with which nobody can tell 1 from 1.0 (blind.py)"""
+        r, yes, no, end = self.result(FLOAT), self.block("float"), self.block("int", True), self.block("number")
+        self.cbr(self.emit("typeis", [o, self.konst(("type", FLOAT))], BOOL, FLOAT), yes, no)
+        self.cur = yes
+        self.put(r, self.unbox(o, FLOAT))
+        self.br(end)
+        self.cur = no
+        self.must(self.emit("typeis", [o, self.konst(("type", INT))], BOOL, INT))
+        self.put(r, self.near(self.unbox(o, INT)))
+        self.br(end)
+        self.cur = end
+        return self.finish_result(r)
 
     def whole(self, v):
         """Tests everything in the tuple, before the function starts."""
