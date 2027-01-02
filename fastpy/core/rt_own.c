@@ -108,8 +108,10 @@ static PyObject*own_copy(PyObject*o,int deep){ if(OWN_COUNT(o)<0) return o==Py_N
         for(;m;m&=m-1){ int i=__builtin_ctzll(m); if(f[i].o&&!(g[i].o=own_copy(f[i].o,deep+1))) return NULL; } }
     OWN_COUNT(c)++; return c; }                        /* (one more than there are, so that it stays until own_end) */
 enum { TOPS=32 };
-static THREAD struct { PyObject*of,*copy; } own_top[TOPS]; static THREAD int own_tops;      /* the arguments themselves */
-static Ro n_o_take(PyObject*o,i64 site){ own_memo.site=site; PyObject*c=own_tops<TOPS?own_copy(o,0):NULL; if(c){ own_top[own_tops].of=o; own_top[own_tops++].copy=c; } return (Ro){!c,c}; }
+/* The arguments themselves, until own_end.  (Not in the thread's own memory: glibc has about 1600 bytes of that for all libraries that are loaded later, and a second fastpy
+   in the process, as when it compiles itself, needs the same again.) */
+static THREAD struct Top { PyObject*of,*copy; }*own_top; static THREAD int own_tops;
+static Ro n_o_take(PyObject*o,i64 site){ own_memo.site=site; PyObject*c=own_tops<TOPS&&(own_top||(own_top=malloc(TOPS*sizeof*own_top)))?own_copy(o,0):NULL; if(c){ own_top[own_tops].of=o; own_top[own_tops++].copy=c; } return (Ro){!c,c}; }
 /* The same for a buffer: a record like that of buf_get, with the items behind it.  What nobody can change needs no copy. */
 static Ro n_o_view(PyObject*p,i64 site){ BufRec*r=(BufRec*)p; Py_buffer*v=&r->v; if(v->obj&&PyBytes_CheckExact(v->obj)) return (Ro){0,p};
     own_memo.site=site; if(own_pay(100+v->len/8)) return BAD(Ro);
@@ -117,7 +119,7 @@ static Ro n_o_view(PyObject*p,i64 site){ BufRec*r=(BufRec*)p; Py_buffer*v=&r->v;
     BufRec*q=(BufRec*)(w+1); *q=*r; q->data=(char*)q+((sizeof*r+63)&~63ul);
     if(PyBuffer_IsContiguous(v,'C')) memcpy(q->data,v->buf,(size_t)v->len); else if(PyBuffer_ToContiguous(q->data,v,v->len,'C')){ PyErr_Clear(); return BAD(Ro); }
     i64 dist=1; for(int k=v->ndim-1;k>=0;k--){ q->dims[v->ndim+k]=dist; dist*=r->dims[k]; } return (Ro){0,(PyObject*)q}; }
-static void own_end(void){ own_forget(); own_tops=0; while(own_raw){ Raw*w=own_raw; own_raw=w->next; free(w); own_now--; } if(own_all.next) while(own_all.next!=&own_all) own_free(OBJ(own_all.next)); own_num_end(); cell_end_all(); if(own_now){ __atomic_fetch_add(&own_left,own_now,__ATOMIC_RELAXED); own_now=0; } }
+static void own_end(void){ own_forget(); own_tops=0; if(own_top){ free(own_top); own_top=NULL; } while(own_raw){ Raw*w=own_raw; own_raw=w->next; free(w); own_now--; } if(own_all.next) while(own_all.next!=&own_all) own_free(OBJ(own_all.next)); own_num_end(); cell_end_all(); if(own_now){ __atomic_fetch_add(&own_left,own_now,__ATOMIC_RELAXED); own_now=0; } }
 static int own_room(PyObject*l,i64 cap){ if(cap<=*own_cap(l)) return 0; if((u64)cap>PY_SSIZE_T_MAX/8) return 1; void*d=realloc(*own_data(l),(size_t)(cap*own_size(l))); if(!d) return 1; *own_data(l)=d; *own_cap(l)=cap; return 0; }
 static Ro n_o_list_new(i64 kind,i64 cap){ if(kind!='i'&&kind!='d'&&kind!='?'&&kind!='O') return BAD(Ro);
     PyObject*l=own_make(kind=='O'?sizeof(PyListObject):sizeof(NList),kind=='O'?&PyList_Type:RT->nlist[kind]); if(!l) return BAD(Ro); if(kind!='O') ((NList*)l)->dt=(char)kind;

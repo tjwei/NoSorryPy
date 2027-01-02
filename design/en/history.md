@@ -247,7 +247,9 @@ What is left: `[1] * n` for a `list[float]` (spectral_norm), tuples of ints in f
 
 Some of the new cases tested nothing at first: two functions of the test had never been compiled. The test now checks that.
 
-**Does it compile itself?** A renamed copy of the compiler was compiled: 54 files, 1651 functions, in 8.5 s (the mode for ordinary Python, without native ints). Running that way, it compiled nqueens, fannkuch, go and deltablue with the same results as under CPython. It was not faster: 19.6 against 18.3 s. Two copies of the runtime in one process need more thread-local memory than glibc reserves, so that `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=65536` was necessary.
+**Does it compile itself?** A renamed copy of the compiler was compiled: 54 files, 1651 functions, in 8.5 s (the mode for ordinary Python, without native ints). Running that way, it compiled nqueens, fannkuch, go and deltablue with the same results as under CPython. The intermediate code and the LLVM code it produces for 12 small programs are the same, byte for byte (`tests/test_self.py`). It was not faster: 12.0 against 11.6 s for those. The compiler works with objects, dicts and strings, and its own source has no types yet.
+
+At first the second runtime could not be loaded: both together needed more thread-local memory than glibc keeps for libraries that come later. A table of 512 bytes, which only calls without the GIL use, is now allocated when needed: 1216 -> 720 bytes for each.
 
 ## Lessons
 
