@@ -30,12 +30,12 @@ TWINS = {"list_new": "o_list_new", "list_repeat": "o_list_repeat", "list_grow": 
          **{x: "o_" + x for x in ("dict_new", "dict_clear", "dict_copy", "dict_update", "nd_find", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_new", "set_add", "set_has", "set_del", "set_next", "set_len",
                                   "pd_key", "pd_get", "pd_set", "pd_next", "pd_val", "dict_keys", "set_copy", "frozen_new", "fs_op", "fs_cmp", "fs_len", "fs_least", "fs_has", "fs_next", "fs_fill", "set_pop", "rich", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool",
                                   "chr", "char", "str_int", "str_float", "str_obj", "repr", "str_cat", "str_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord", "slice", "binop", "format", "list_del", "list_insert",
-                                  "list_find", "list_count", "sort", "sort_by", "to_list", "reverse", "concat", "bytes_has", "byte_in", "bytes_of", "set_slice", "set_part", "slice_two", "set_two")},
+                                  "list_find", "list_count", "sort", "sort_by", "heap", "to_list", "reverse", "concat", "bytes_has", "byte_in", "bytes_of", "set_slice", "set_part", "slice_two", "set_two")},
          "str_eq": "str_eq", "bytes_cmp": "bytes_cmp", "find_int": "find_int", "find_float": "find_float"}      # (these need none as they are)
 PLACES = {"place", "vacant", "fresh"}                # objects on the stack (stack.py)
 LOOKS = {"cget", "nfind", "eat", "ecount", "elive", "ekey", "eget", "tget", "lget", "llen", "lcap", "fget", "isnull", "copy", "same", "chkty", "typeis", "select", "index", "raiseif"}
 SETS = {"lset", "lsetlen", "fset", "eset"}
-GROWS = {"list_grow", "pop", "extend", "dict_clear", "dict_update", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_add", "set_del", "set_pop", "pd_set", "list_del", "list_insert", "sort", "sort_by", "reverse", "set_slice", "set_part", "set_two"}              # of TWINS: change their first operand
+GROWS = {"list_grow", "pop", "extend", "dict_clear", "dict_update", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_add", "set_del", "set_pop", "pd_set", "list_del", "list_insert", "sort", "sort_by", "heap", "reverse", "set_slice", "set_part", "set_two"}              # of TWINS: change their first operand
 FINDS = {"fs_cmp", "fs_len", "fs_least", "fs_has", "fs_next", "fs_fill", "nd_find", "pd_get", "pd_next", "pd_val", "dict_keys", "set_has", "set_next", "set_len", "rich", "pd_key", "unbox_int", "unbox_float", "unbox_bool",
          "str_eq", "str_cmp", "bytes_cmp", "bytes_has", "byte_in", "str_has", "char_in", "str_int_", "str_float_", "ord", "list_find", "list_count", "find_int", "find_float"}      # of TWINS: only read
 HANDS = {"pack", "rest_call", "rest_resume"}         # for Python, which goes on in the middle of a function (resume.py)
@@ -372,6 +372,8 @@ class Look:
             return f"it takes a part of {words(t[0])}"
         if m in ("list_find", "list_count") and not (lists(t[0]) and data(t[0][1])):
             return "it looks for an object in a list"
+        if m == "heap" and not (lists(t[0]) and ordered(t[0][1])):
+            return "it uses a heap of other things than numbers, strings and tuples of them"
         if m == "sort" and not (lists(t[0]) and ordered(t[0][1])):
             return "it sorts a list of other things than numbers, strings and tuples of them"
         if m == "sort_by" and not (lists(t[0]) and lists(t[1]) and ordered(t[1][1])):

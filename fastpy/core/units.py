@@ -2,6 +2,7 @@
 import ast
 import builtins
 import os
+import sys
 import time
 import warnings
 
@@ -48,8 +49,8 @@ def candidates(unit):
                 if unit.exact and i.owner is None and "<locals>" not in name and set(i.fn.__code__.co_freevars) <= {"__class__"}:         # a method of an ordinary class
                     fns.setdefault(path, {})[f"{name.replace('.', '-')}-{i.fn.__code__.co_firstlineno}"] = i
                 continue
-            if path.startswith("<struct "):          # the __init__ made for the fields
-                path = next((j.fn.__code__.co_filename for j in unit.fns.values() if j.nat and not j.fn.__code__.co_filename.startswith("<struct ")), g.get("__file__"))
+            if path.startswith("<struct ") or path == "<string>" and getattr(i.node, "fp_made", False):          # the __init__ made for the fields, and what records.py makes
+                path = next((j.fn.__code__.co_filename for j in unit.fns.values() if j.nat and not j.fn.__code__.co_filename.startswith("<struct ") and not getattr(j.node, "fp_made", False)), g.get("__file__"))
         elif g.get(f) is not jf or unit.exact and apart(i, g):
             if unit.exact and name == f and i.owner is None and i.fn.__module__ == g.get("__name__"):          # another decorator has it, or another function has the name now
                 fns.setdefault(path, {})[f"{name}-{i.fn.__code__.co_firstlineno}"] = i
@@ -167,7 +168,7 @@ def compile_(unit, rt):
                 break
             drop, gone = set(), set()
             for d in (d for d in diags if d.severity == "error"):
-                n, c = next(((n, None) for n in methods if n in left and within(methods[n][0], d.line)), None) or place(tree, d.line)
+                n, c = next(((n, None) for n in methods if n in left and within(methods[n][0], d.line)), None) or place(tree, d.line, d.col)
                 if n in left:
                     drop.add(n)
                     why[n] = str(d)
@@ -215,6 +216,12 @@ def compile_(unit, rt):
         for n in {x for x in m.watched if x not in g and hasattr(builtins, x)}:              # mock.patch("builtins.open")
             rt.watch(builtins.__dict__, n, unit.replaced, True)
             unit.base[n] = getattr(builtins, n)
+        for module, n in m.outside:                  # mock.patch("heapq.heappop")
+            key, d = f"{module}.{n}", vars(sys.modules[module])
+            if key not in unit.outer:
+                unit.outer.add(key)
+                rt.watch(d, sys.intern(n), lambda _, new, key=key, unit=unit: unit.replaced(key, new), True)
+            unit.base[key] = d[n]
         for n in m.subs & m.watched:
             rt.watch_type(g[n], unit.changed)
         unit.class_consts |= {x for c in m.classes.values() for x in c.consts}
@@ -234,7 +241,7 @@ def within(n, line):
     return min([d.lineno for d in n.decorator_list] + [n.lineno]) <= line <= n.end_lineno
 
 
-def place(tree, line):
+def place(tree, line, col=0):
     """The function (as "name" or "Class.name") and the class at a line of the source"""
     for n in tree.body:
         first = min([d.lineno for d in getattr(n, "decorator_list", ())] + [n.lineno])
@@ -242,8 +249,11 @@ def place(tree, line):
             if isinstance(n, ast.FunctionDef):
                 return n.name, None
             if isinstance(n, ast.ClassDef):
+                f = next((f for f in n.body if getattr(f, "fp_made", False) and (f.lineno, f.col_offset) == (line, col)), None)        # (records.py)
+                if f is not None:
+                    return f"{n.name}.{f.name}", n.name
                 for f in n.body:
-                    if isinstance(f, ast.FunctionDef) and min([d.lineno for d in f.decorator_list] + [f.lineno]) <= line <= f.end_lineno:
+                    if isinstance(f, ast.FunctionDef) and not getattr(f, "fp_made", False) and min([d.lineno for d in f.decorator_list] + [f.lineno]) <= line <= f.end_lineno:
                         return f"{n.name}.{f.name}", n.name
                 return None, n.name
     return None, None

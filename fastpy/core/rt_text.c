@@ -279,6 +279,29 @@ static int own_by(PyObject*l,PyObject*ks,int rev){ i64 n=Py_SIZE(l); if(n!=Py_SI
     { char*v=*own_data(l); if(own_size(l)==8){ u64*to=(u64*)t; for(i64 i=0;i<n;i++) to[i]=((u64*)v)[d[i].at]; memcpy(v,to,(size_t)n*8); } else { char*to=(char*)t; for(i64 i=0;i<n;i++) to[i]=v[d[i].at]; memcpy(v,to,(size_t)n); } }
     free(all); return 0;
 no: free(all); own_odd=0; return 1; }
+/* heapq, as Modules/_heapqmodule.c does it.  how: 0 heappush, 1 heappop, 2 heappushpop, 3 heapify, 4 heapreplace; +8: the largest in front.  The caller has appended what goes in, and takes what comes out from the end.
+   -> 1: only Python knows how to compare these; nothing was changed then */
+#define HEAP(NAME,T) \
+static void NAME##_down(T*h,i64 start,i64 at,int rev){ T x=h[at]; while(at>start){ i64 p=(at-1)>>1; T y=h[p]; if(!(rev?y<x:x<y)) break; h[at]=y; at=p; } h[at]=x; } \
+static void NAME##_up(T*h,i64 at,i64 n,T x,int rev){ i64 start=at,c; if(rev) while((c=2*at+1)<n){ if(c+1<n) c+=!(h[c+1]<h[c]); h[at]=h[c]; at=c; } else while((c=2*at+1)<n){ if(c+1<n) c+=!(h[c]<h[c+1]); h[at]=h[c]; at=c; } h[at]=x; NAME##_down(h,start,at,rev); } \
+static void NAME(T*h,i64 n,int how,int rev){ if(how==0){ NAME##_down(h,0,n-1,rev); return; } if(how==3){ for(i64 i=n/2-1;i>=0;i--) NAME##_up(h,i,n,h[i],rev); return; } \
+    if(n<2||(how==2&&!(rev?h[n-1]<h[0]:h[0]<h[n-1]))) return; T top=h[0]; NAME##_up(h,0,n-1,h[n-1],rev); h[n-1]=top; }
+HEAP(heap_i,i64) HEAP(heap_d,f64) HEAP(heap_b,uint8_t)
+#undef HEAP
+INL int heap_less(PyObject*a,PyObject*b,int rev){ if(rev){ PyObject*t=a; a=b; b=t; }
+    if(PyTuple_CheckExact(a)&&PyTuple_CheckExact(b)&&Py_SIZE(a)&&Py_SIZE(b)){ PyObject*x=PyTuple_GET_ITEM(a,0),*y=PyTuple_GET_ITEM(b,0);
+        if(PyLong_CheckExact(x)&&PyLong_CheckExact(y)&&PyUnstable_Long_IsCompact((PyLongObject*)x)&&PyUnstable_Long_IsCompact((PyLongObject*)y)){ i64 u=PyUnstable_Long_CompactValue((PyLongObject*)x),v=PyUnstable_Long_CompactValue((PyLongObject*)y); if(u!=v) return u<v; }
+        else if(PyFloat_CheckExact(x)&&PyFloat_CheckExact(y)){ f64 u=PyFloat_AS_DOUBLE(x),v=PyFloat_AS_DOUBLE(y); if(u<v) return 1; if(v<u) return 0; } }
+    return own_order(a,b)<0; }
+/* The way is looked for first, and then the objects are moved: so nothing has changed if they cannot be compared */
+static int heap_o_up(PyObject**h,i64 at,i64 n,PyObject*x,int rev){ i64 way[64],c; int k=0,j; way[0]=at; while((c=2*way[k]+1)<n){ if(c+1<n) c+=!heap_less(h[c],h[c+1],rev); way[++k]=c; }
+    for(j=k;j>0&&heap_less(x,h[way[j]],rev);) j--; if(own_odd) return 1; for(int i=0;i<j;i++) h[way[i]]=h[way[i+1]]; h[way[j]]=x; return 0; }
+static int heap_o(PyObject**h,i64 n,int how,int rev){ own_odd=0;
+    if(how==0){ PyObject*x=h[n-1]; i64 at=n-1,to=at; while(to>0&&heap_less(x,h[(to-1)>>1],rev)) to=(to-1)>>1; if(own_odd) return 1; while(at>to){ h[at]=h[(at-1)>>1]; at=(at-1)>>1; } h[to]=x; return 0; }
+    if(how==3){ if(n<2) return 0; PyObject**was=malloc((size_t)n*8); if(!was) return 1; memcpy(was,h,(size_t)n*8); int e=0; for(i64 i=n/2-1;i>=0&&!e;i--) e=heap_o_up(h,i,n,h[i],rev); if(e) memcpy(h,was,(size_t)n*8); free(was); return e; }
+    if(n<2) return 0; if(how==2){ int less=heap_less(h[0],h[n-1],rev); if(own_odd) return 1; if(!less) return 0; } PyObject*top=h[0]; if(heap_o_up(h,0,n-1,h[n-1],rev)) return 1; h[n-1]=top; return 0; }
+static i64 n_o_heap(PyObject*l,i64 how){ i64 n=Py_SIZE(l); void*d=*own_data(l); int rev=how>7,k=(int)how&7; if(own_plain(l)){ int e=heap_o(d,n,k,rev); own_odd=0; return e; }
+    char t=((NList*)l)->dt; if(t=='i') heap_i(d,n,k,rev); else if(t=='d') heap_d(d,n,k,rev); else heap_b(d,n,k,rev); return 0; }
 static i64 n_o_sort_by(PyObject*l,PyObject*ks,i64 rev){ return own_by(l,ks,rev!=0); }
 static Ro n_o_to_list(PyObject*o,i64 kind){ return own_list(o)&&kind==(own_plain(o)?'O':((NList*)o)->dt)?n_o_slice(o,0,0,1,0):BAD(Ro); }
 static i64 n_o_list_del(PyObject*l,i64 i){ i64 n=Py_SIZE(l),z=own_size(l); char*d=*own_data(l); PyObject*old=own_plain(l)?((PyObject**)d)[i]:NULL; memmove(d+i*z,d+(i+1)*z,(size_t)((n-1-i)*z)); ((PyVarObject*)l)->ob_size=n-1; n_o_drop(old); return 0; }

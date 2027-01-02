@@ -130,7 +130,49 @@ print(round(run([Body(0.0, 1.0), Body(1.0, 2.0)], 1000), 6))
 - 繼承、`super()`、`staticmethod`、`classmethod`、`__add__` 這類運算子、`__del__` 都可以用。
 - 把一般的 list 指派給 `list[int]` 欄位會複製一份，並有 `RuntimeWarning` 提醒。
 
-dataclass、`NamedTuple`、`defaultdict` 還不是原生型別。
+- 運算子的方法可以回傳 `NotImplemented`，接下來與 Python 相同：改問另一邊，還是不行就拋 `TypeError`。
+
+### dataclass
+
+把 `@native` 寫在 `@dataclass` 上面：
+
+```python
+from dataclasses import dataclass
+
+from fastpy import native
+
+
+@native
+@dataclass(frozen=True, order=True)
+class Point:
+    x: int
+    y: float = 0.5
+
+
+@native
+def below(n: int) -> int:
+    k = 0
+    for i in range(n):
+        if Point(i % 7) < Point(3, 1.0):
+            k += 1
+    return k
+
+
+print(below(1000), Point(2))
+```
+
+```text
+572 Point(x=2, y=0.5)
+```
+
+`dataclasses` 產生的方法也會編譯：`__init__`、比較、`__hash__`，包括預設值、`field(default_factory=list)`、`__post_init__`、`frozen`、`order`、`slots` 與繼承。`asdict`、`replace`、`copy`、`pickle` 都能用。
+
+- `@native` 一定要在上面。沒有寫的 dataclass 仍是一般類別，速度與 Python 相同。
+- 交給 Python 的：建立有「只能用關鍵字」參數或 `InitVar` 的物件，以及 `__repr__`。
+- 類別上的 `Point.y` 不是預設值。
+- 自己有 `__eq__` 的物件（dataclass 都有）還不能當編譯後 dict 的鍵或 set 的元素，這種函數由 Python 執行。
+
+`NamedTuple`、`defaultdict`、`Counter`、`deque` 還不是原生型別。可以用，速度與 Python 相同。
 
 ## 語法
 
@@ -144,6 +186,7 @@ dataclass、`NamedTuple`、`defaultdict` 還不是原生型別。
 - `sorted`、`min`、`max` 與 `xs.sort` 的 `key=`：只有一個參數的 `lambda`、模組裡的函數、`len`、`str`、`abs` 等，或 `d.get`，會直接在原處編譯
 - f-string，以及 `str`、`list`、`dict`、`set` 的方法
 - `math`、`time`、`random`
+- `heapq`：`heappush`、`heappop`、`heapify`、`heappushpop`、`heapreplace`，以及對應的 `_max` 版本
 
 留給 Python 執行、答案相同的：`async` 產生器與推導式、`except*`、t-string、在 closure 上寫 `@native`。設 `FASTPY_VERBOSE=1` 可以看到是哪些函數。
 

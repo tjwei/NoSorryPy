@@ -68,6 +68,16 @@ def plain_name(x):
 EXACT_RESULTS = {**dict.fromkeys(("hasattr", "callable", "issubclass", "isinstance", "any", "all"), BOOL), **dict.fromkeys(("len", "ord", "hash", "id"), INT)}
 
 
+def is_refusal(e):
+    return isinstance(e, ast.Name) and e.id == "NotImplemented"
+
+
+def hands_on(e, f):
+    """Is e, in the method f, super().f(names)?  Then NotImplemented goes on to the caller of f."""
+    return isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == f.name and isinstance(e.func.value, ast.Call) and isinstance(e.func.value.func, ast.Name) \
+        and e.func.value.func.id == "super" and not e.func.value.args and not e.keywords and all(isinstance(a, ast.Name) for a in e.args)
+
+
 class Lower:
     def __init__(self, m, sig, recursive):
         self.setup(m, sig.name, sig.ret, sig.node.lineno)
@@ -113,6 +123,7 @@ class Lower:
         self.owning = []                             # locals that hold a reference of their own
         self.tmps, self.cold, self.edges, self.loops = [], [], {}, []
         self.sure = set()                            # attributes that are constants
+        self.other = None                            # the operator whose method is called next, see refusal
         self.wanted = ()                             # expressions whose values are kept
         self.calm = {}                               # see stale.quiet()
         self.open = set()                            # tests of which the answer is not kept: only what is in them counts
@@ -235,6 +246,7 @@ class Lower:
                         self.rt("exc_handle", self.load(h))
                 vals[len(names):len(names)] = [self.box(self.get(x)) for _, _, x, _ in point.caught if x]
                 r = resume.Resume(self.sig.node, point, names, list(maybe), loops, [c for c, _ in calls] + ([k] if k is not None else []), convert, self.m.file, self.sig.cls and self.sig.cls.name, bool(self.sig.gen))
+                r.method_of = id(k) if k is not None and resume.sides(k) and self.operator(k) else None
                 self.err = lambda: self.way(-1)      # (Python's version is in the traceback)
                 o = self.vrt(how, self.konst(("resume", r)), vals + extra)
                 self.err = old
@@ -745,7 +757,7 @@ class Lower:
                 if isinstance(n, (ast.Attribute, ast.Subscript, ast.BinOp, ast.UnaryOp)) and head(self.plain(self.ty_or_none(n))) == "any":
                     return True
                 if isinstance(n, ast.Call):
-                    if not c or c[0] in ("func", "new", "super", "value", "extern") or c[0] == "method" and not (c[1] in ("get", "index", "count", "copy") or head(self.plain(self.ty(n.func.value))) in (STR, BYTES, CHAR)) \
+                    if not c or c[0] in ("func", "new", "super", "value", "extern", "heap") or c[0] == "method" and not (c[1] in ("get", "index", "count", "copy") or head(self.plain(self.ty(n.func.value))) in (STR, BYTES, CHAR)) \
                             or c[0] == "builtin" and (c[1] not in PURE or c[1] == "str" and n.args and self.ty(n.args[0]) not in (*SCALAR, STR)):
                         if c or not (isinstance(n.func, ast.Name) and n.func.id in PURE):
                             return True
@@ -981,7 +993,7 @@ class Lower:
         self.stale = []
         self.doubt = self.mark and stale.doubt(self, s)
         if self.mark:
-            self.wanted = resume.wanted(s, self.runs) if again is None else ()
+            self.wanted = resume.wanted(s, self.runs, self.operator) if again is None else ()
             self.at = resume.Point(s, (*self.fors[:-1], (s, again)) if again else tuple(self.fors), again is not None)
             self.at.pad, self.at.caught = (self.pad, self.edges), tuple(self.caught)
             self.emit("mark", [], mode=self.at)
@@ -1045,7 +1057,8 @@ class Lower:
 
     def operator(self, e):
         """Is the value of e what a method like __getitem__ or __add__ returns?"""
-        return self.m.exact and isinstance(e, (ast.Subscript, ast.BinOp)) and self.m.calls.get(id(e), ("",))[0] == "op"
+        return self.m.exact and (isinstance(e, (ast.Subscript, ast.BinOp)) or isinstance(e, ast.Compare) and len(e.ops) == 1 and not isinstance(e.ops[0], (ast.In, ast.NotIn))) \
+            and self.m.calls.get(id(e), ("",))[0] == "op"
 
     def runs(self, e):
         """Is e an operation, not a call, that is left to Python?  (Or, in exact mode, one that may be: that of a class which others may be based on)"""
@@ -1465,6 +1478,12 @@ class Lower:
                 self.rt("gen_end", self.cast(self.box(self.to(s.value, ANY)), OBJ))
             self.unwind(0, "nothing")
             return self.br(self.exit)
+        if not self.m.exact and not self.tries and self.sig.node is not None and self.refuses(self.sig):
+            if is_refusal(s.value):
+                self.fail("refuse")
+                self.cur = self.block("dead")
+                return None
+            self.other = "passed" if hands_on(s.value, self.sig.node) else None
         if s.value is not None:
             with self.scope():
                 v = self.to(s.value, self.ret if self.ret != NONE else None)
@@ -2320,7 +2339,7 @@ class Lower:
             self.decided[id(e)] = self.kept.get(id(e)), x
             self.kept[id(e)] = x
             self.store(x, c)
-        elif id(e) not in self.decided and not (isinstance(c, Temp) and self.cur.ins and (last := self.cur.ins[-1]).op == "store" and last.args[0] is c and last.mode == self.kept.get(id(e))):       # (else expr() has kept it)
+        elif id(e) not in self.decided and not (id(e) in self.kept and self.operator(e)) and not (isinstance(c, Temp) and self.cur.ins and (last := self.cur.ins[-1]).op == "store" and last.args[0] is c and last.mode == self.kept.get(id(e))):       # (else expr() has kept it)
             self.open.add(id(e))
         return c
 
@@ -2922,7 +2941,9 @@ class Lower:
         o = type(op)
         c = self.m.calls.get(id(e))
         if c and c[0] == "op":
-            return self.invoke(c[1], [a, self.expr(right)], a.ty[1], c[1].node.name)
+            b = self.expr(right)
+            self.other = ("i" * isinstance(e, ast.AugAssign) * (c[1].node.name[2] == "i" and c[1].node.name != "__invert__") + o.__name__, a, b)
+            return self.invoke(c[1], [a, b], a.ty[1], c[1].node.name)
         if self.is_dynamic(e):
             if o in (ast.Add, ast.Sub) and self.product(right) and self.settled(right.left) and self.settled(right.right):
                 c, d = (self.cast(self.box(self.expr(x)), OBJ) for x in (right.left, right.right))
@@ -3211,7 +3232,9 @@ class Lower:
             b = self.present(b)
             r = self.truth(self.invoke(s, [b, a], b.ty[1], "__contains__"))
         else:
-            r = self.invoke(s, [self.present(a), b], self.plain(a.ty)[1], s.node.name)
+            a = self.present(a)
+            self.other = "NotEq" if s.node.name == "__ne__" else "Eq" if isinstance(op, ast.NotEq) else type(op).__name__, a, b, op
+            r = self.invoke(s, [a, b], self.plain(a.ty)[1], s.node.name)
         return self.negate(r) if isinstance(op, ast.NotIn) or isinstance(op, ast.NotEq) and s.node.name == "__eq__" else r
 
     def e_Compare(self, e):
@@ -3227,6 +3250,7 @@ class Lower:
             if not isinstance(e.left, ast.Name) and self.effects(right):
                 self.pin(a)
             b = self.operand(op, right)
+            e.fp_via = c[1].node.name if c else None
             return self.special(op, a, b, c[1]) if c else self.compare(op, a, b)
         if self.ty(e) == ANY:
             r, end = self.result(ANY), self.block("endchain")
@@ -3865,12 +3889,19 @@ class Lower:
         for v, (_, t) in zip(vals, s.params):
             flat(self.conv(v, t))
         ret = results(s.ret)
+        other, self.other = self.other, None
+        if not self.m.exact and self.refuses(s) and other != "passed":
+            return self.refusal(s, args, ret, other)
         r = self.emit("call", args, None if ret == NONE else ret, s.name, self.err())
         self.cur.ins[-1].node = self.knode
         if s.node is not None and s.fixed == len(s.params) and not is_tuple(s.ret) and not any(is_tuple(t) or head(t) == "fn" or is_buf(t) for _, t in s.params):
             self.cur.ins[-1].sig = s
         if r is None:
             return Tup([], s.ret) if is_tuple(s.ret) else NIL
+        return self.built(r, s.ret, ret)
+
+    def built(self, r, t, ret):
+        """The result r of a call, which has the type t"""
         vals = iter([self.emit("part", [r], t, k) for k, t in enumerate(ret[1:])] if head(ret) == "rec" else [r])
 
         def build(t):
@@ -3881,11 +3912,83 @@ class Lower:
             refs.append(next(vals))
             return refs[-1]
         refs = []
-        out = build(s.ret)
+        out = build(t)
         for v in refs:
             if is_ref(v.ty):
                 self.own(v)
         return out
+
+    def reflects(self, other, vals, cls):
+        """May the right side of an operator belong to a class below the one of the left side?  Python asks its method first then."""
+        from ..engine import overridden
+        k = type(other[3]) if len(other) > 3 else getattr(ast, other[0])
+        back = "compares" if k in PRED else f"__{resume.Other.BACK[other[0]]}__"
+        below = self.m.classes[cls].below()[1:]      # (a comparison is there in every class)
+        if not (any(k in PRED or back in y.methods for y in below) or self.m.values is not None and overridden(back)):
+            return False
+        t = vals[1].ty
+        t = self.plain(t) if is_opt(t) else t
+        if head(t) != "obj":
+            return t == OBJ or head(t) == "any"
+        a, b = self.m.classes[cls], self.m.classes[t[1]]
+        return a in b.mro() or b in a.mro()
+
+    def operate(self, other, boxed, out, ret, e):
+        """Python does the operator; the result goes to out"""
+        op, k = other[0], type(other[3]) if len(other) > 3 else getattr(ast, other[0])
+        r = self.make("obj_cmp", *boxed, I(RICH[PRED[k]]), ty=ANY) if k in PRED else self.make("obj_op", I(DYNAMIC[k]), *boxed, ty=ANY)
+        if k is ast.NotEq and op == "Eq":            # (this is the answer already, and the caller turns it round)
+            self.put(out, self.conv(self.negate(self.truth(r)), ret))
+        else:
+            self.put(out, self.unbox(r, ret) if e is None or not self.m.exact else self.result_in(e, r, ret))
+
+    def reflected(self, other, vals, straight, ret):
+        """An operator for which the types of both sides are compared first: if they differ, Python finds out what to do"""
+        op = other[0]
+        e, boxed = self.knode, [self.cast(self.box(x), OBJ) for x in vals]
+        out, yes, no, end = self.result(ret), self.block("alike"), self.block("mixed"), self.block("either")
+        self.cbr(self.emit("same", [self.emit("tyof", [x], OBJ) for x in boxed], BOOL), yes, no)
+        self.cur = yes
+        with self.scope():
+            self.other = "straight", other
+            self.put(out, straight())
+        self.br(end)
+        self.cur = no
+        no.rare = True
+        with self.scope():
+            self.operate(other, boxed, out, ret, e)
+        self.goto(end)
+        return self.finish_result(out)
+
+    def refuses(self, s):
+        """May the method s return NotImplemented, although it announces something else?"""
+        if s.node is None or s.cls is None or s.gen or s.ret == NONE or head(s.ret) == "any":
+            return False
+        if not hasattr(s.node, "fp_refuses"):
+            s.node.fp_refuses = any(isinstance(n, ast.Return) and (is_refusal(n.value) or hands_on(n.value, s.node)) for n in ast.walk(s.node))
+        return s.node.fp_refuses
+
+    def refusal(self, s, args, ret, other):
+        """Such a call.  other: (operator, left, right), for which Python tries something else then"""
+        out, bad, end = self.result(s.ret), self.block("refused", True), self.block("answered")
+        self.goto(self.block("asked"))               # (what has a value now, has one in `bad`)
+        with self.scope():
+            with self.guard(bad):
+                r = self.emit("call", args, ret, s.name, self.err())
+            self.put(out, self.built(r, s.ret, ret))
+        self.br(end)
+        self.cur = bad
+        with self.scope():
+            self.put(out, self.unbox(self.finished(self.make("refused", ty=OBJ), other), s.ret))
+        self.goto(end)
+        return self.finish_result(out)
+
+    def finished(self, r, other):
+        """What an operator gives, whose method has returned r"""
+        if other is None or other == "passed":
+            return r
+        op, a, b = other[:3]
+        return self.make("finish_op", r, self.konst(("const", op)), *(self.cast(self.box(x), OBJ) for x in (a, b)), ty=OBJ)
 
     def arguments(self, given, params):
         """Values for parameters, evaluated in the order in which they are written; whatever the function does, they stay alive."""
@@ -3904,6 +4007,11 @@ class Lower:
         for v in vals:                               # nothing assigns to our own variables during the call
             if (is_ref(v.ty) or is_tuple(v.ty)) and not (isinstance(v, Temp) and self.base(v).n in self.mine):
                 self.pin(v)
+        other_, self.other = self.other, None
+        if other_ is not None and other_[0] == "straight":
+            other_ = other_[1]
+        elif other_ is not None and other_ != "passed" and other_[0][0] != "i" and self.reflects(other_, vals, cls):
+            return self.reflected(other_, vals, lambda: self.invoke(s, vals, cls, name, ty, shape), s.ret if ty is None else ty)
         c, e = self.m.classes[cls], self.knode       # (e: the call that this is the value of)
         odd = self.m.odd(c, s) if self.m.usual(c, s) else ()
         for x in odd if self.m.exact else ():        # before anything is done
@@ -3912,7 +4020,8 @@ class Lower:
         other = [(x, x.find(name)) for x in c.below() if x.find(name) is not s and x not in odd]
         if self.m.values is not None:
             from ..engine import overridden
-        if not other and not (odd and not self.m.exact) and not (self.m.values is not None and overridden(name)):
+        if not other and not (odd and not self.m.exact) and not (self.m.values is not None and (overridden(name) or name == "__eq__" and other_ and isinstance(other_[-1], ast.NotEq) and overridden("compares"))):
+            self.other = other_
             r = self.call(s, vals)
             return r if ty is None else self.conv(r, ty)
         ret = s.ret if ty is None else ty
@@ -3927,17 +4036,23 @@ class Lower:
             self.cbr(self.emit("same", [kind_, self.konst(("class", x.name))], BOOL), yes, no)
             self.cur = yes
             with self.scope():
+                self.other = other_
                 self.put(out, self.call(g, [self.cast(vals[0], ("obj", (g.cls or x).name)), *vals[1:]] if not g.static else vals[1:]))
             self.br(end)
             self.cur = no
         self.cur.rare = self.cur.name[:3] == "not"    # (behind the tests for those that are known)
         with self.scope():                           # a class that is not known here
-            if not any(x != 0 for x in shape):
+            whole = other_ is not None and other_ != "passed" and other_[0][0] != "i"
+            if whole:
+                self.operate(other_, [self.cast(self.box(x), OBJ) for x in vals], out, ret, e)
+            elif not any(x != 0 for x in shape):
                 r = self.vrt("method", self.konst(("const", name), STR), vals)
             else:
                 fn = self.make("obj_attr", self.cast(self.box(vals[0]), OBJ), self.konst(("const", name), STR), ty=OBJ)        # (its defaults may be others)
                 r = self.call_as(fn, shape, vals[1:])
-            self.put(out, NIL if ret == NONE else self.unbox(r, ret) if e is None or not self.m.exact else self.result_in(e, self.cast(r, ANY), ret))
+            if not whole:
+                r = r if self.m.exact else self.finished(r, other_)
+                self.put(out, NIL if ret == NONE else self.unbox(r, ret) if e is None or not self.m.exact else self.result_in(e, self.cast(r, ANY), ret))
         self.goto(end)
         return self.finish_result(out)
 
@@ -4139,6 +4254,10 @@ class Lower:
                 self.pin(v)
             self.rt("list_del", l, i)
             return v if raw is None else self.taken_out(e, raw, t)
+        return self.take_last(e, l)
+
+    def take_last(self, e, l):
+        t = l.ty[1]
         i = self.rt("pop", l)
         v = self.emit("lget", [l, i], stored(t))
         if v.ty in SCALAR:
@@ -4524,6 +4643,20 @@ class Lower:
             return self.draw(e, ref, vals, kind, name, ret)
         return self.foreign(e, ref, vals, ret)
 
+    def c_heap(self, e, how, put, ret):
+        """A function of heapq, see Checker.heap"""
+        l = self.expr(e.args[0])
+        if put:
+            if self.effects(e.args[1]):
+                self.pin(l)
+            v = self.to(e.args[1], l.ty[1])
+        if how & 7 in (1, 4):
+            self.raiseif(self.emit("icmp", [self.emit("llen", [l], INT), ZERO], BOOL, "eq"), "IndexError", "index out of range")
+        if put:
+            self.append(l, v)
+        self.rt("heap", l, I(how))
+        return NIL if ret == NONE else self.take_last(e, l)
+
     def foreign(self, e, ref, vals, ret):
         if len(ref) == 2:
             r = self.vrt("method", self.konst(("const", ref[1]), STR), [self.konst(("global", ref[0])), *vals])
@@ -4700,6 +4833,7 @@ class Entry(Lower):
                 vals.append(self.whole(v) if is_tuple(t) else v)
         self.line = 1
         with self.scope() if m.exact and not sig.gen and native_storage(sig.ret) else nullcontext():
+            self.other = "passed"                    # (settle gives NotImplemented to Python)
             r = self.call(sig, vals)
             if not sig.gen:                          # (else generators.py puts it there)
                 r = self.conv(r, sig.ret)

@@ -11,7 +11,7 @@ import os
 import sys
 from dataclasses import asdict, dataclass
 
-from . import match
+from . import match, records
 from .keys import keyed
 from ..theorems import apply as theorems
 from .ir import ARRAY, ANY, BOOL, BYTES, CHAR, FLOAT, INT, MATH, NONE, OBJ, STR, EXC, ELEM, head, is_buf, is_list, is_opt, is_ref, is_set, is_sub, is_tuple, show
@@ -234,7 +234,9 @@ def ours(module):
 EXTERN = {"random": {**dict.fromkeys(["random", "uniform", "triangular", "gauss", "normalvariate", "expovariate", "betavariate"], FLOAT),
                      "randrange": INT, "randint": INT, "seed": NONE, "shuffle": NONE, "choice": "item"},
           "time": {**dict.fromkeys(["time", "perf_counter", "monotonic", "process_time"], FLOAT), **dict.fromkeys(["time_ns", "perf_counter_ns", "monotonic_ns"], INT), "sleep": NONE},
-          "array": {"array": "array"}}
+          "array": {"array": "array"},
+          "heapq": {x + y: NONE if x in ("heappush", "heapify") else "item" for x in ("heappush", "heappop", "heappushpop", "heapify", "heapreplace") for y in ("", "_max")}}
+HEAP = {"heappush": 0, "heappop": 1, "heappushpop": 2, "heapify": 3, "heapreplace": 4}            # (rt_text.c)
 
 
 PEEK = {"locals", "vars", "dir", "eval", "exec"}          # these see the names of local variables
@@ -519,6 +521,7 @@ class Class:
     def __init__(self, node, base):
         self.node, self.name, self.base, self.subs = node, node.name, base, []
         self.fields, self.methods, self.consts, self.auto_init = dict(base.fields) if base else {}, {}, {}, False
+        self.record = getattr(node, "fp_record", None)            # of a dataclass (records.py)
         if base:
             base.subs.append(self)
 
@@ -648,7 +651,7 @@ class Module:
                 self.error("redefined", c, f"class '{c.name}' is defined twice")
                 continue
             base = c.bases[0].id if len(c.bases) == 1 and isinstance(c.bases[0], ast.Name) else "object" if not c.bases else None
-            if base != "object" and base not in self.classes or c.keywords or len(c.decorator_list) > 1:
+            if base != "object" and base not in self.classes or c.keywords or len(c.decorator_list) > 1 + hasattr(c, "fp_record"):
                 self.error("unsupported", c, f"class '{c.name}' can only inherit from one other native class")
                 continue
             self.classes[c.name] = Class(c, self.classes.get(base))
@@ -659,6 +662,7 @@ class Module:
                 split_ranges(d)
                 split_handlers(d)
         self.leave = {x for x in self.leave if count[x] == 1 and (values is None or callable(values.get(x)))}        # functions of the module that Python runs
+        self.outside = set()                         # functions of other modules that are compiled here: (module, name)
         self.values, self.names, self.watched, self.spread, self.items = values, count, set(), {}, {}        # (items: what a generator says about its items, for the loop over it)
         self.top = top_names(tree) if values is None else values
         self.tree, self.later = tree, None
@@ -746,7 +750,9 @@ class Module:
     def members(self, c, chosen):
         c.stored = {x for n in c.node.body for x in ([n.name] if isinstance(n, (ast.FunctionDef, ast.ClassDef)) else [y.id for y in ast.walk(n) if isinstance(y, ast.Name) and not isinstance(y.ctx, ast.Load)])}
         for n in c.node.body:
-            if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and n.value is None:
+            if getattr(n, "fp_shared", False):       # ClassVar
+                continue
+            if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and (n.value is None or c.record):
                 t = self.ann(n.annotation)
                 if t and t != NONE:
                     old = c.fields.get(n.target.id)
@@ -777,12 +783,15 @@ class Module:
             elif not (isinstance(n, ast.Pass) or isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)):
                 self.error("unsupported", n, "a native class holds annotated fields, constants and methods")
         own = any(isinstance(n, ast.AnnAssign) for n in c.node.body)
-        c.auto_init = "__init__" not in c.methods and (c.base is None or own)
+        c.auto_init = "__init__" not in c.methods and (c.base is None or own or c.record is not None)
+        if c.record and c.auto_init and (c.record.odd or len(c.fields) != len(c.record.fields)):
+            c.methods["__init__"], c.auto_init = None, False
         if c.auto_init and chosen is not None and f"{c.name}.__init__" in chosen:         # for calls from Python; compiled code fills the fields in directly
             d = ast.parse(f"def __init__({', '.join(['self', *c.fields])}):\n" + ("".join(f"    self.{n} = {n}\n" for n in c.fields) or "    pass\n")).body[0]
             for n in ast.walk(d):
                 if hasattr(n, "lineno"):
                     n.lineno, n.col_offset = c.node.lineno, c.node.col_offset
+            d.fp_made = True
             s = Sig(d, [("self", ("obj", c.name)), *((n, t) for n, (_, t) in c.fields.items())], NONE, c)
             self.funcs[s.name] = s
 
@@ -1485,6 +1494,8 @@ class Checker:
             o = ANY if is_sub(raw[1] if is_opt(raw) else raw) else self.plain(raw)
             if head(o) == "obj" and t.attr in self.m.classes[o[1]].fields:
                 self.m.types[id(t)] = want = self.m.classes[o[1]].fields[t.attr][1]
+                if any(c.record and c.record.flags["frozen"] for c in self.m.classes[o[1]].mro()) and not getattr(self.sig.node, "fp_made", False):
+                    self.err("type", t, f"a field of a frozen {o[1]} is assigned")
                 self.fits(ty, want, node, f"field '{t.attr}' is")
             elif o == ANY:
                 self.m.types[id(t)] = ANY
@@ -2191,12 +2202,6 @@ class Checker:
         r = self.result(s, e)
         if r is not None and self.replaced(e, self.m.classes[self.plain(t)[1]], s, r) != r:
             self.err("unsupported", e, f"classes below {show(t)} give other results for __{name}__")
-        back = {"lt": "gt", "gt": "lt", "le": "ge", "ge": "le", "eq": "eq", "ne": "ne"}.get(name) or ("r" + name if name in DUNDER.values() else None)
-        b = self.plain(args[0]) if back and len(args) == 1 else None
-        if head(b) == "obj":                         # Python asks the right side first if its class is below that of the left one and has a method of its own
-            a = self.m.classes[self.plain(t)[1]]
-            if any(x is not a and a in x.mro() and f"__{back}__" in y.methods for x in self.m.classes[b[1]].below() for y in x.mro() if y is not a and a in y.mro()):
-                self.err("unsupported", e, f"__{back}__ in a class below {a.name} is not supported here")
         return r
 
     def result(self, s, e):
@@ -2930,8 +2935,45 @@ class Checker:
     def e_Item(self, e, want):
         return e.t[1 + e.k]
 
+    def heap(self, e, name, ref):
+        """A function of heapq on a list that is compiled, or None.  What goes in is appended to it, and what comes out is taken from its end."""
+        how = HEAP[name.removesuffix("_max")]
+        if e.keywords or len(e.args) != 2 - how % 2 or any(isinstance(a, ast.Starred) for a in e.args):
+            return None
+        if self.m.values is not None:
+            import _heapq
+            f = getattr(_heapq, name, None)
+            if f is None or getattr(sys.modules["heapq"], name, None) is not f:
+                return None
+        k, l = len(self.m.diags), e.args[0]
+        t = self.expr(l)
+        if not is_list(t) or is_sub(t) or head(t) != "list":
+            return None
+        put = None
+        if len(e.args) == 2:
+            put = e.fp_put = getattr(e, "fp_put", None) or ast.copy_location(ast.Call(ast.copy_location(ast.Attribute(l, "append", ast.Load()), e), e.args[1:], []), e)
+            if self.builtin_method(put, t, "append", None) is None:
+                return ()
+            t = self.expr(l)
+        if open_(t):
+            self.unresolved.append(l) if isinstance(l, ast.Name) else self.err("unsupported", e, "the type of the heap is not known")
+            return ()
+        if not (t[1] in (INT, FLOAT, BOOL, STR, BYTES) or is_tuple(t[1])):
+            del self.m.diags[k:]
+            return None
+        if len(ref) == 2:
+            self.m.outside.add(("heapq", name))
+        ret = NONE if how in (0, 3) else t[1]
+        self.m.calls[id(e)] = "heap", how + 8 * name.endswith("_max"), put, ret
+        return ret
+
     def extern(self, e, module, name, ref):
         ret = EXTERN[module].get(name)
+        if module == "heapq" and ret:
+            r = self.heap(e, name, ref)
+            if r is not None:
+                return r or None
+            ret = None
         if ret == "array":
             c = e.args[0].value if e.args and isinstance(e.args[0], ast.Constant) else None
             if c in ARRAY and len(e.args) < 3 and not e.keywords:
@@ -3082,6 +3124,9 @@ class Checker:
         got = dict(zip([n for n, _ in fields], e.args))
         bad = len(e.args) > len(fields) or any(k.arg in got or k.arg not in dict(fields) for k in e.keywords)
         got.update({k.arg: k.value for k in e.keywords})
+        if not bad and init is not None and init.record and not records.fill(init.record, e, got):
+            self.expr(e.func, ANY)
+            return self.python(e, ("obj", c.name))
         if bad or len(got) != len(fields):
             self.err("call", e, f"'{c.name}' takes {len(fields)} arguments, got {len(e.args) + len(e.keywords)}")
             return "obj", c.name

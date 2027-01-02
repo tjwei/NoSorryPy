@@ -127,6 +127,26 @@ Time to get ready when the machine code is in the cache already, best of three, 
 - The same source did not always give the same code, as some passes went through sets, whose order is another one in each process. So the cache missed, and a mistake could come and go. Now it is the same for 16 programs in both modes with five seeds.
 - While testing, a new test was written over an old one of the same name. It was noticed because there was one test fewer than expected.
 
+## Library types: heapq and dataclasses
+
+Programs that people write use `@dataclass` and `heapq`. Both were Python's work. Now `@native` above `@dataclass` compiles what the module `dataclasses` makes, and the functions of `heapq` are compiled for lists of numbers, strings and tuples; for other objects the comparisons are made in the same order as in CPython.
+
+| ms, best of 9 | Python | default | exact |
+|---|---|---|---|
+| make and compare 200,000 frozen dataclass objects | 30.2 | 2.6 | 3.4 |
+| add up fields of 100,000 such objects | 1.45 | 0.045 | 0.046 |
+| 20,000 pushes and pops, int | 3.9 | 0.68 | |
+| the same with tuples | 6.9 | 4.8 | |
+
+Errors found on the way, all of them older than this round:
+
+- **`return NotImplemented`.** In default mode `a == 3` raised `TypeError`, if `__eq__` was written the usual way: `if not isinstance(other, P): return NotImplemented`. In exact mode `a + b` could give the object `NotImplemented` as its result, if the method had changed something before. Now an operator is finished as in `Objects/abstract.c` and `Objects/object.c`: the reflected method, then identity for `==`, then `TypeError` with CPython's text.
+- **Who is asked first.** If the class of the right side is below that of the left side, Python asks the right side first. Compiled code did not. Where there are such classes, it compares the two types now, and if they differ, Python does the operator. The first version compared them everywhere; two functions of raytrace went back to Python by that, which the whole test suite showed. So it is done only when a class below exists, and code is compiled again when one comes later.
+- The older compiler did not convert lists and dicts that were given by keyword to a `@native` class.
+- Objects of `@native` classes, and lists and dicts with native storage, could not be copied with `copy` or saved with `pickle`.
+
+How it was tested: random dataclasses (fields, defaults, options, ways to call) in both modes against the same program without fastpy; ten values of four classes with every operator, including the order in which the methods are called. Eight safeguards were taken away one by one, and a test failed each time.
+
 ## Lessons
 
 Most of these cost a day or a wrong claim:

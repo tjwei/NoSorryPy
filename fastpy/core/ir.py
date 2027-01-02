@@ -329,7 +329,7 @@ RT = {
     "unguess": ([OBJ], NONE, False), "class_attr": ([OBJ, STR], OBJ, True), "has_attr": ([OBJ, STR, INT], BOOL, False),        # class_attr: an object of a native class that a native class holds: no other code runs
     "arr_make": ([OBJ, OBJ, OBJ], OBJ, True),        # array(typecode, list of numbers)
     "tuple_of": ([OBJ], OBJ, True),                  # of a list[int]
-    "sort": ([OBJ, INT], NONE, True), "sort_by": ([OBJ, OBJ, INT], NONE, True), "to_list": ([OBJ, INT], OBJ, True), "reverse": ([OBJ], NONE, True),
+    "sort": ([OBJ, INT], NONE, True), "heap": ([OBJ, INT], NONE, True), "sort_by": ([OBJ, OBJ, INT], NONE, True), "to_list": ([OBJ, INT], OBJ, True), "reverse": ([OBJ], NONE, True),
     "plain": ([OBJ, CSTR], BOOL, False), "dict_new": ([INT, INT], OBJ, True), "dict_clear": ([OBJ], NONE, True), "dict_copy": ([OBJ], OBJ, True), "dict_keys": ([OBJ], OBJ, True), "dict_update": ([OBJ, OBJ], NONE, True),
     "nd_find": ([OBJ, OBJ], ENT, True), "nd_add_i": ([OBJ, INT], ENT, True), "nd_add": ([OBJ, OBJ], ENT, True),   # nd_add: for a key that is not there; the caller stores the value
     "nd_del_i": ([OBJ, INT], NONE, True), "dict_del": ([OBJ, OBJ], NONE, True),
@@ -346,7 +346,7 @@ RT = {
     # frozenset[int] (rt_set.c).  fs_op may give one whose table is not made yet: whoever is not one of these, and not a call, gets it after fs_fill (passes.fill_sets)
     "fs_op": ([INT, OBJ, OBJ], OBJ, True), "fs_cmp": ([OBJ, OBJ, INT], BOOL, True), "fs_len": ([OBJ], INT, False), "fs_least": ([OBJ, INT], INT, True), "fs_has": ([OBJ, INT], BOOL, True),
     "fs_next": ([OBJ, INT], INT, False), "fs_fill": ([OBJ], NONE, False),
-    "new": ([OBJ], OBJ, True), "bad_type": ([OBJ, CSTR], NONE, True), "raise_text": ([INT, OBJ], NONE, True),
+    "new": ([OBJ], OBJ, True), "bad_type": ([OBJ, CSTR], NONE, True), "raise_text": ([INT, OBJ], NONE, True), "refuse": ([], NONE, True), "refused": ([], OBJ, True), "finish_op": ([OBJ, OBJ, OBJ, OBJ], OBJ, True),
     "isa": ([OBJ, OBJ, INT], BOOL, False), "mismatch": ([], OBJ, False), "settle": ([INT], OBJ, False), "unfit": ([], INT, False), "defer": ([OBJ], NONE, False), "late": ([], OBJ, False), "rank": ([OBJ, INT], INT, False), "nested": ([], INT, False),   # see rt_obj.c; settle(1): the mark for "Python must do it" if a number did not fit, else null
     # objects of any type; null: nothing there, or delete it
     "obj_lin": ([INT, OBJ, OBJ, OBJ, OBJ], OBJ, True),     # a*b + c*d, or - (1); null stands for 1
@@ -382,7 +382,7 @@ QUIET = {"pow_i": "q_pow_i", "pow_f": "q_pow_f", "shl": "q_shl", "truediv": "q_t
 RT.update({q: RT[n] for n, q in QUIET.items()})
 for _n in ("dict_new", "dict_clear", "dict_copy", "dict_update", "nd_find", "nd_add_i", "nd_add", "nd_del_i", "dict_del", "set_new", "set_add", "set_has", "set_del", "set_next", "set_len",
            "pd_key", "pd_get", "pd_set", "pd_next", "pd_val", "dict_keys", "set_copy", "frozen_new", "fs_op", "fs_cmp", "fs_len", "fs_least", "fs_has", "fs_next", "fs_fill", "set_pop", "rich", "box_int", "box_float", "box_bool", "unbox_int", "unbox_float", "unbox_bool",
-           "chr", "char", "str_int", "str_float", "str_obj", "repr", "str_cat", "str_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord", "slice", "binop", "format", "list_del", "list_insert", "list_find", "list_count", "sort", "sort_by", "to_list", "reverse", "bytes_has", "byte_in", "bytes_of", "set_slice", "set_part", "slice_two", "set_two"):
+           "chr", "char", "str_int", "str_float", "str_obj", "repr", "str_cat", "str_cmp", "str_has", "char_in", "str_int_", "str_float_", "ord", "slice", "binop", "format", "list_del", "list_insert", "list_find", "list_count", "sort", "sort_by", "heap", "to_list", "reverse", "bytes_has", "byte_in", "bytes_of", "set_slice", "set_part", "slice_two", "set_two"):
     RT["o_" + _n] = RT[_n]                           # rt_own.c, rt_text.c
 # methods of str there: f(n, array of the string and the arguments)
 TEXT = """isalpha isdecimal isdigit isnumeric isalnum isspace isprintable isascii isupper islower istitle isidentifier lower upper swapcase title capitalize casefold find rfind index rindex count startswith endswith

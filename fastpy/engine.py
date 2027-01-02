@@ -3,6 +3,7 @@ from io import open  # (a program may have put something else in builtins)
 import array
 import ast
 import builtins
+import copyreg
 import ctypes
 import hashlib
 import importlib.machinery
@@ -38,7 +39,7 @@ _rt = _b.base()
 _rt.arrays()
 
 from . import compiler as C  # noqa: E402
-from .core import buffers, keys, units  # noqa: E402
+from .core import buffers, keys, records, units  # noqa: E402
 from .core.driver import GOALS, goals  # noqa: E402
 C._rt = _rt
 
@@ -86,6 +87,19 @@ def typed(hint, value, strict=True):
     return r
 
 
+def _again(kind, items):
+    """What copy and pickle make of a list or dict with native storage"""
+    new = (_rt.nlist_types if len(kind) == 1 else _rt.ndict_types)[kind]()
+    new.extend(items) if len(kind) == 1 else new.update(items)
+    return new
+
+
+for _types, _plain in (_rt.nlist_types, list), (_rt.ndict_types, dict):
+    for _kind, _type in _types.items():
+        if _type is not _plain:
+            copyreg.pickle(_type, lambda x, kind=_kind, plain=_plain: (_again, (kind, plain(x))))
+
+
 # ---------------------------------------------------------------- units
 _asts, _codes = {}, {}
 
@@ -119,7 +133,7 @@ def _module_ast(path, co=None):
                 text = f.read()
         tree = ast.parse(text)
         at = {(min([d.lineno for d in n.decorator_list] + [n.lineno]), n.name): n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
-        _asts[path] = now, (goals(tree), at)         # (which takes decorators away)
+        _asts[path] = now, (records.expand(goals(tree)), at)         # (which takes decorators away)
         _codes[path] = {}
         todo = [compile(text, path, "exec", dont_inherit=True)]
         while todo:
@@ -259,6 +273,7 @@ class Unit:
         self.running = []                # where the machine code that is in use looks whether it still is
         self.unsafe = set()              # names of methods that were replaced
         self.base, self.codes, self.paused, self.late, self.fixed, self.changes = {}, {}, set(), set(), set(), {}      # see replaced()
+        self.outer = set()               # functions of other modules that are watched: "heapq.heappop"
         self.core = {}                   # JitFunc -> FnInfo of those compiled by fastpy.core
 
     @classmethod
@@ -290,7 +305,7 @@ class Unit:
 
     def replaced(self, name, new):
         """Something else is put into the module builtins (often for a moment, as mock.patch does).  Python runs the functions until the old value is back."""
-        if name not in self.base:
+        if BUILTINS is None or name not in self.base:          # (None: Python is shutting down)
             return
         if new is self.base[name]:
             self.paused.discard(name)
@@ -508,6 +523,8 @@ def uses(node, names):
     return any(n.startswith("__") and n != "__init__" for n in names) or any(isinstance(n, ast.Attribute) and n.attr in names for n in ast.walk(node))
 
 
+COMPARES = ["__lt__", "__le__", "__gt__", "__ge__", "__eq__", "__ne__"]
+REFLECTED = {f"__r{x}__" for x in "add sub mul matmul truediv floordiv mod pow lshift rshift and or xor".split()}
 _overriders = {}                                     # method name -> Python classes below a native class that have their own
 
 
@@ -520,7 +537,17 @@ def _class_hook(cls, name):
     """Called when an attribute of a native class, or of a class below one, gets a value (name), and for a new Python class below one (None)."""
     if "__fp_making__" in cls.__dict__:
         return
+    above = [k for k in cls.__mro__[1:-1] if "__fp_fields__" in k.__dict__]
+    if name is None and "__fp_fields__" not in cls.__dict__ and any(n in k.__dict__ and not isinstance(getattr(object, n), type(k.__dict__[n])) for k in above for n in COMPARES):
+        known = overridden("compares")               # Python asks the object of the class below first
+        _overriders.setdefault("compares", weakref.WeakSet()).add(cls)
+        for u in () if known else list(Unit.units.values()):
+            u.class_changed("__lt__", False)
     for n in [name] if name is not None else list(cls.__dict__):
+        if above and n in REFLECTED and not overridden(n):
+            _overriders.setdefault(n, weakref.WeakSet()).add(cls)
+            for u in list(Unit.units.values()):
+                u.class_changed(n, False)
         old = [k.__dict__[n] for k in cls.__mro__[name is None:-1] if n in k.__dict__ and "__fp_fields__" in k.__dict__]
         constant = not any(callable(x) or isinstance(x, (staticmethod, classmethod, property)) for x in old)
         if not old:
@@ -586,6 +613,8 @@ def struct(cls=None, *, native=True, gc=None, ints=False):
         raise TypeError("a struct may only inherit from one other struct")
     inherited = dict(getattr(base, "__fp_fields__", {}))
     ann = _class_annotations(cls)
+    made, shared = _dataclass(cls, g) if "__dataclass_fields__" in cls.__dict__ else ({}, ())
+    ann = {n: t for n, t in ann.items() if n not in shared}
     fields = [(n, C.storage(t, field=True, g=g, nat=ints)) for n, t in ann.items()]
     if gc is None:
         gc = any(c == "O" for _, c in fields) or getattr(base, "__fp_gc__", False)
@@ -629,10 +658,19 @@ def struct(cls=None, *, native=True, gc=None, ints=False):
         f = v.__func__ if isinstance(v, (staticmethod, classmethod)) else v
         if type(f) is pytypes.FunctionType:
             for cell, name in zip(f.__closure__ or (), f.__code__.co_freevars):
-                if name == "__class__":
+                if name == "__class__" or name == "cls" and k in made and cell.cell_contents is cls:
                     cell.cell_contents = new             # super() must see the compiled class
+                elif k in made and name[:17] == "__dataclass_dflt_" and cell.cell_contents in (list, dict):         # default_factory=list
+                    cell.cell_contents = _maker(ann.get(name[17:-2]), g, ints, cell.cell_contents)
+            if k in made:
+                setattr(new, k, unit.add(f, native, new, made[k]) if made[k] is not None else f)
+                continue
             v = unit.add(f, native, new) if f is v else type(v)(unit.add(f, native))
         setattr(new, k, v)
+    if base is object:
+        for f in _getstate, _setstate:
+            if f.__name__ not in body and not {"__reduce__", "__reduce_ex__"} & body.keys():
+                setattr(new, f.__name__, f)
     del new.__fp_making__
     unit.invalidate()
     unit.retry()
@@ -640,6 +678,53 @@ def struct(cls=None, *, native=True, gc=None, ints=False):
     for i in unit.fns.values():
         i.respecialised = 0
     return new
+
+
+def _getstate(self):
+    """For copy and pickle: the fields that have a value"""
+    return {n: getattr(self, n) for n in type(self).__fp_fields__ if hasattr(self, n)} | getattr(self, "__dict__", {})
+
+
+def _setstate(self, state):
+    for n, v in state.items():
+        object.__setattr__(self, n, v)               # (also of a frozen dataclass)
+
+
+_getstate.__name__, _setstate.__name__ = "__getstate__", "__setstate__"
+
+
+def _maker(a, g, nat, plain):
+    """What makes the empty list or dict that a field with the annotation a holds"""
+    try:
+        t = C.norm(C.of_ann(a, g, nat))
+    except Exception:
+        return plain
+    return _rt.nlist_types[t[1]] if t[0] == "nlist" and plain is list else _rt.ndict_types[t[1] + t[2]] if t[0] == "ndict" and plain is dict else plain
+
+
+def _dataclass(cls, g):
+    """What the module dataclasses has made for cls: {name: the function in the syntax tree that says the same, or None}, and the annotated names that are no fields"""
+    import dataclasses
+    made = {k: None for k, v in cls.__dict__.items() if type(f := getattr(v, "__wrapped__", v)) is pytypes.FunctionType and (f.__code__.co_filename == "<string>" or f.__module__ == "dataclasses")}
+    shared = {n for n, f in cls.__dict__["__dataclass_fields__"].items() if f._field_type is not dataclasses._FIELD}
+    f = sys._getframe(1)
+    while f is not None and f.f_globals is not g:
+        f = f.f_back
+    try:
+        body = _module_ast(f.f_code.co_filename, f.f_code)[0].body if f is not None else ()
+    except (OSError, SyntaxError, ValueError):
+        return made, shared
+    node = next((n for n in body if isinstance(n, ast.ClassDef) and n.name == cls.__qualname__ and min([d.lineno for d in n.decorator_list] + [n.lineno]) == cls.__firstlineno__), None)
+    r = getattr(node, "fp_record", None)
+    if r is not None and not records.agrees(r, cls):
+        r.odd, r.wrong = True, True
+    elif r is not None:
+        made.update({d.name: d for d in node.body if getattr(d, "fp_made", False) and d.name in made})
+        if "__init__" in made and not r.odd and made["__init__"] is None and not any(isinstance(d, ast.AST) and not isinstance(d, ast.Constant) for _, d, *_ in r.fields):             # (check.py knows what it does)
+            d = ast.parse(f"def __init__({', '.join(['self', *(n for n, *_ in r.fields)])}):\n" + ("".join(f"    self.{n} = {n}\n" for n, *_ in r.fields) or "    pass\n")).body[0]
+            d.fp_field_params = d.fp_made = True
+            made["__init__"] = d
+    return made, shared
 
 
 def _field_check(owner, name, v):

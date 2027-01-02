@@ -8,7 +8,7 @@ import os
 import sys
 import types
 
-from . import apart, assume, bare, borrow, empty, exact, frames, free, fuse, generators, hand, ir, keys, once, parallel, passes, push, region, resume, stack, twin
+from . import apart, assume, bare, borrow, empty, exact, frames, free, fuse, generators, hand, ir, keys, once, parallel, passes, push, records, region, resume, stack, twin
 from .check import MODULE, Diag, Module, Sig
 from .lower import Entry, Lower
 from ..theorems import rules as theorems
@@ -115,7 +115,7 @@ def build(src, file="<source>", optimize=True, meaning=False, methods=None, chos
 
     meaning: only what the source says, without what the compiler adds (Python taking over, tests for code that is out of date): this is what is proved"""
     try:
-        source = tree = goals(ast.parse(src, file)) if isinstance(src, str) else src
+        source = tree = records.expand(goals(ast.parse(src, file))) if isinstance(src, str) else src
     except SyntaxError as e:
         return None, [Diag("syntax", e.lineno or 1, (e.offset or 1) - 1, e.msg, file=file)], None
     keys.simplify(tree)

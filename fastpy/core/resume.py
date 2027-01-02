@@ -90,12 +90,17 @@ def whole(nodes):
     return [n for n in nodes if id(n) not in inner]
 
 
-def wanted(s, dynamic=lambda n: False):
+def sides(n):
+    """What an operator works on"""
+    return [n.left, n.right] if isinstance(n, ast.BinOp) else [n.left, *n.comparators] if isinstance(n, ast.Compare) else []
+
+
+def wanted(s, dynamic=lambda n: False, operator=lambda n: False):
     """ids of the expressions whose values are needed when a call in the statement s must not be done again: what is evaluated before it.
     dynamic(n): is n something else that can run any code?"""
     calls = [n for p in parts(s) if p is not None for n in ast.walk(p) if isinstance(n, ast.Call) or isinstance(n, ast.expr) and dynamic(n)]
     inner = {id(n) for k in calls for n in ast.walk(k) if n is not k} & set(map(id, calls))          # (also what is an argument of another call)
-    return inner | {id(n) for k in calls for n in whole(before(s, k) or ()) if isinstance(n, ast.expr) and not isinstance(n, (ast.Name, ast.Constant))}
+    return inner | {id(n) for k in calls for n in [*whole(before(s, k) or ()), *(sides(k) if operator(k) else ())] if isinstance(n, ast.expr) and not isinstance(n, (ast.Name, ast.Constant))}
 
 
 def replaceable(s, calls, simple):
@@ -273,6 +278,35 @@ def thaw(x, memo):
     return x
 
 
+class Other:
+    """a + b or a < b, where the method of a has returned NotImplemented: what Python does then (Objects/abstract.c, binary_op1; Objects/object.c, do_richcompare)"""
+    no = NotImplemented
+    SIGNS = {"Add": "+", "Sub": "-", "Mult": "*", "MatMult": "@", "Div": "/", "FloorDiv": "//", "Mod": "%", "Pow": "** or pow()", "LShift": "<<", "RShift": ">>", "BitAnd": "&", "BitOr": "|", "BitXor": "^",
+             "Lt": "<", "LtE": "<=", "Gt": ">", "GtE": ">=", "Eq": "==", "NotEq": "!="}
+    BACK = {"Add": "radd", "Sub": "rsub", "Mult": "rmul", "MatMult": "rmatmul", "Div": "rtruediv", "FloorDiv": "rfloordiv", "Mod": "rmod", "Pow": "rpow", "LShift": "rlshift", "RShift": "rrshift",
+            "BitAnd": "rand", "BitOr": "ror", "BitXor": "rxor", "Lt": "gt", "LtE": "ge", "Gt": "lt", "GtE": "le", "Eq": "eq", "NotEq": "ne"}
+
+    def __call__(self, op, a, b):
+        op, inplace = op.removeprefix("i"), op[0] == "i"
+        compares = op in ("Lt", "LtE", "Gt", "GtE", "Eq", "NotEq")
+        f = getattr(type(b), f"__{self.BACK[op]}__", None) if compares or type(a) is not type(b) else None
+        r = NotImplemented
+        if inplace:                                  # a += b: that was __iadd__
+            g = getattr(type(a), f"__{self.BACK[op][1:]}__", None)
+            r = NotImplemented if g is None else g(a, b)
+        if r is NotImplemented and f is not None:
+            r = f(b, a)
+        if r is not NotImplemented:
+            return r
+        if op in ("Eq", "NotEq"):
+            return (a is b) == (op == "Eq")
+        x, y, eq = type(a).__name__, type(b).__name__, "=" * inplace
+        raise TypeError(f"'{self.SIGNS[op]}' not supported between instances of '{x}' and '{y}'" if compares else f"unsupported operand type(s) for {self.SIGNS[op] if not inplace else '**' * (op == 'Pow') or self.SIGNS[op]}{eq}: '{x}' and '{y}'")
+
+
+OTHER = Other()
+
+
 class Resume:
     """Callable: the rest of a function.  Arguments: the values of `names` and `maybe` (or UNSET), what `loops` need, and the results of the calls that are not done again."""
 
@@ -286,6 +320,7 @@ class Resume:
         self.keep = [n for n in ast.walk(fn)]        # the ids stay valid
         self.methods, self.old = {}, []
         self.early = self.looked_up()
+        self.method_of = None                        # id of the last of `calls`, if that is an operator and its value what the method returned
 
     def looked_up(self):
         """{id of a name: name} for those of the module that Python has looked up already, because they come before the last call that is done: f in f(g()).  Something else may have that name by now."""
@@ -319,6 +354,11 @@ class Resume:
         varying, special, values = set(), s, {id(c): f"$v{k}" for k, c in enumerate(self.calls)}
 
         def change(n):
+            if special is None and id(n) in values and id(n) == self.method_of:             # what its method has returned
+                left, right = (n.left, n.right) if isinstance(n, ast.BinOp) else (n.left, n.comparators[0])
+                op = type(n.op if isinstance(n, ast.BinOp) else n.ops[0]).__name__
+                v = ast.Compare(ast.NamedExpr(name("$t", True), pop(values[id(n)])), [ast.Is()], [ast.Attribute(name("$other"), "no", ast.Load())])
+                return ast.copy_location(ast.IfExp(v, ast.Call(name("$other"), [ast.Constant(op), r.visit(left), r.visit(right)], []), no(name("$t")) if op == "NotEq" and n.fp_via == "__eq__" else name("$t")), n)
             if special is None and id(n) in values:
                 return pop(values[id(n)])
             if special is None and id(n) in self.early:
@@ -351,7 +391,7 @@ class Resume:
             body.insert(0, ast.If(ast.Constant(False), [ast.Expr(ast.Yield())], []))
         if varying:
             body.insert(0, ast.Global(sorted(varying)))
-        args = ["$native", "$within", "$unset", "$r", "$d", "$method", *(f"$old_{x}" for x in dict.fromkeys(self.early.values())), *self.helpers()]
+        args = ["$native", "$within", "$unset", "$r", "$d", "$method", "$other", *(f"$old_{x}" for x in dict.fromkeys(self.early.values())), *self.helpers()]
         d = ast.FunctionDef(self.title(), ast.arguments([], [ast.arg(a) for a in args], None, [], [], None, []), body, [])
         m = ast.Module([ast.copy_location(d, self.node)], [])
         return ast.fix_missing_locations(m)
@@ -385,7 +425,7 @@ class Resume:
         """(the function that does the rest, what it is called with).  The machine code calls it: no frame of ours is between, where the program counts frames (sys._getframe)"""
         if self.fn is None:
             self.make()
-        return self.fn, self.native, Within, UNSET, True, self.unpack(box), self.method, *self.old, *self.helpers().values()
+        return self.fn, self.native, Within, UNSET, True, self.unpack(box), self.method, OTHER, *self.old, *self.helpers().values()
 
     def __call__(self, box):
         f, *args = self.start(box)

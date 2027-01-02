@@ -3306,7 +3306,8 @@ class Fn:
             raise Unsupported(f"too many arguments for {info.name}")
         d, kd = info.fn.__defaults__ or (), info.fn.__kwdefaults__ or {}
         out, rest = list(vals[:len(names)]), vals[len(names):]
-        ev = {k: self.x(v) for k, v in kw.items()}
+        want = {k: t for k, t in info.params if k in info.declared_params}
+        ev = {k: self.x(v, want.get(k)) for k, v in kw.items()}
         value = lambda dv: self.x_Constant(ast.Constant(dv)) if type(dv) in (int, float, bool, str, type(None)) else V(self.k(dv), OBJ)
         for i, nm in enumerate(names[len(vals):], len(vals)):
             if nm in ev and i >= len(a.posonlyargs):

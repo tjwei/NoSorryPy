@@ -130,7 +130,49 @@ print(round(run([Body(0.0, 1.0), Body(1.0, 2.0)], 1000), 6))
 - Inheritance, `super()`, `staticmethod`, `classmethod`, operators such as `__add__`, and `__del__` work.
 - An ordinary list assigned to a field of type `list[int]` is copied. A `RuntimeWarning` tells you.
 
-Dataclasses, `NamedTuple` and `defaultdict` are not yet native types.
+- A method of an operator may return `NotImplemented`. Then it goes on as in Python: the other side is asked, and after that there is a `TypeError`.
+
+### Dataclasses
+
+Write `@native` above `@dataclass`:
+
+```python
+from dataclasses import dataclass
+
+from fastpy import native
+
+
+@native
+@dataclass(frozen=True, order=True)
+class Point:
+    x: int
+    y: float = 0.5
+
+
+@native
+def below(n: int) -> int:
+    k = 0
+    for i in range(n):
+        if Point(i % 7) < Point(3, 1.0):
+            k += 1
+    return k
+
+
+print(below(1000), Point(2))
+```
+
+```text
+572 Point(x=2, y=0.5)
+```
+
+What `dataclasses` makes is compiled too: `__init__`, comparisons, `__hash__`, with defaults, `field(default_factory=list)`, `__post_init__`, `frozen`, `order`, `slots` and inheritance. `asdict`, `replace`, `copy` and `pickle` work.
+
+- `@native` has to be the upper one. A dataclass without it stays an ordinary class, and is as slow as in Python.
+- Left to Python: making objects with parameters by keyword only, `InitVar`, and `__repr__`.
+- `Point.y` on the class is not the default value.
+- Objects with an `__eq__` of their own, as dataclasses have, cannot yet be keys of a compiled dict or items of a compiled set. Python does these functions.
+
+`NamedTuple`, `defaultdict`, `Counter` and `deque` are not yet native types. They work, at the speed of Python.
 
 ## Syntax
 
@@ -144,6 +186,7 @@ Compiled:
 - `sorted`, `min`, `max` and `xs.sort` with `key=`: a `lambda` with one parameter, a function of the module, `len`, `str`, `abs` … or `d.get` is compiled where it stands
 - f-strings, and the methods of `str`, `list`, `dict`, `set`
 - `math`, `time`, `random`
+- `heapq`: `heappush`, `heappop`, `heapify`, `heappushpop`, `heapreplace`, and the same with `_max`
 
 Left to Python, with the same answer: `async` generators and comprehensions, `except*`, t-strings, `@native` on a closure. Set `FASTPY_VERBOSE=1` to see which functions these are.
 

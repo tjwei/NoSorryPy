@@ -25,20 +25,20 @@ BIG = "big"                                          # a number that may not fit
 OUT = "?"                                            # an object that existed before the call, or may have
 
 # runtime functions that change their first argument
-CHANGES = {"list_grow", "pop", "set_slice", "set_two", "set_part", "extend", "list_del", "list_insert", "sort", "sort_by", "reverse", "dict_clear", "dict_update", "nd_add_i", "nd_add", "nd_del_i", "dict_del",
+CHANGES = {"list_grow", "pop", "set_slice", "set_two", "set_part", "extend", "list_del", "list_insert", "sort", "sort_by", "heap", "reverse", "dict_clear", "dict_update", "nd_add_i", "nd_add", "nd_del_i", "dict_del",
            "pd_set", "set_add", "set_del", "set_pop"}
 # those that may call __eq__, __hash__, __repr__ ... of an object of an unknown class
-RUNS = {"binop", "rich", "contains", "truth", "repr", "str_obj", "format", "extend", "list_find", "list_count", "sort", "sort_by", "to_list", "nd_find", "nd_add", "dict_del", "dict_update", "dict_copy",
+RUNS = {"binop", "rich", "contains", "truth", "repr", "str_obj", "format", "extend", "list_find", "list_count", "sort", "sort_by", "heap", "to_list", "nd_find", "nd_add", "dict_del", "dict_update", "dict_copy",
         "pd_get", "pd_set", "slice_at", "set_new", "frozen_new", "set_copy", "set_add", "set_has", "set_del", "set_slice", "slice", "ordinary"}
 # those that look at something, make something new or raise an exception
 QUIET = {"o_list_new", "o_list_repeat", "o_list_grow", "o_pop", "o_extend", "o_new", "o_drop", "o_deep", "o_mark", "o_back", "o_dict_new", "o_dict_clear", "o_dict_copy", "o_dict_update", "o_nd_find", "o_nd_add_i", "o_nd_add", "o_nd_del_i", "o_dict_del", "o_set_new", "o_set_add", "o_set_has", "o_set_del", "o_set_next", "o_set_len", "o_pd_key", "o_pd_get", "o_pd_set", "o_pd_next", "o_pd_val", "o_dict_keys", "o_set_copy", "o_frozen_new", "o_fs_op", "o_fs_cmp", "o_fs_len", "o_fs_least", "o_fs_has", "o_fs_next", "o_fs_fill", "o_set_pop", "o_rich", "o_box_int", "o_box_float", "o_box_bool", "o_unbox_int", "o_unbox_float", "o_unbox_bool", "o_take", "o_view", "gil_ask", "gil_go", "gil_undo", "too_deep", "gil_drop", "gil_take", "gil_kept", "list_new", "list_repeat", "pow_i", "pow_f", "shl", "fdiv_floor", "fmod", "truediv", "f2i", "cmp_if", "math", "traceback", "traceback_at", "enter", "leave", "code_at", "argc", "unbox_int", "fits", "unbox_float", "unbox_bool", "want_int", "want_float", "want_bool",
          "box_int", "box_float", "maybe_float", "float_or", "box_bool", "box_none", "chr", "char", "str_int", "str_float", "str_cat", "str_eq", "str_cmp", "bytes_cmp", "bytes_has", "byte_in", "bytes_of", "str_has", "char_in", "str_int_", "str_float_", "ord",
          "find_int", "find_float", "reverse", "plain", "dict_new", "dict_clear", "nd_del_i", "nd_add_i", "pd_next", "pd_key", "pd_val", "key_error_i", "key_error", "set_next", "set_len", "rest_len", "set_pop",
-         "new", "list_sub", "own_attr", "bad_type", "raise_text", "isa", "mismatch", "settle", "math2", "round_to", "round", "list_grow", "pop", "list_del", "list_insert", "unfit", "dict_keys", "defer", "late", "rank", "nested",
+         "new", "list_sub", "own_attr", "bad_type", "raise_text", "refuse", "refused", "isa", "mismatch", "settle", "math2", "round_to", "round", "list_grow", "pop", "list_del", "list_insert", "unfit", "dict_keys", "defer", "late", "rank", "nested",
          "now", "shared", "fs_op", "fs_cmp", "fs_len", "fs_least", "fs_has", "fs_next", "fs_fill", "tuple_of", "arr_make", "gen_waits", "epoch", "stale", "stuck", "given", "unguess", "class_attr", "has_attr", "rand_ok", "gen_new", "gen_rest", "gen_end", "gave_up", "exc_catch", "exc_clear", "exc_handled", "exc_handle", "exc_match", "exc_again", "exc_same", "exc_raise"}
-ANYTHING = {x for x in RT if x[:4] in ("obj_", "with")} - {"obj_global"}
+ANYTHING = {x for x in RT if x[:4] in ("obj_", "with") or x == "finish_op"} - {"obj_global"}
 QUIET |= {"gil_give", "gil_put", "gil_got"}
-QUIET |= {"o_" + x for x in "chr char str_int str_float str_obj repr str_cat str_cmp str_has char_in str_int_ str_float_ ord slice binop format list_del list_insert list_find list_count sort sort_by to_list reverse bytes_has byte_in bytes_of set_slice set_part slice_two set_two".split()}                     # rt_text.c
+QUIET |= {"o_" + x for x in "chr char str_int str_float str_obj repr str_cat str_cmp str_has char_in str_int_ str_float_ ord slice binop format list_del list_insert list_find list_count sort sort_by heap to_list reverse bytes_has byte_in bytes_of set_slice set_part slice_two set_two".split()}                     # rt_text.c
 QUIET |= {"obj_global", "cell_new", "cell_get", "cell_set", "obj_slice", "slice_two", "set_two", "set_part"}
 LATE = {"gv_get", "gv_set_i", "gv_set_f", "set_has_i", "set_add_i", "stands", "item_or"}      # made after everything here (late.py)
 assert {x for x in set(RT) - ANYTHING - CHANGES - RUNS - QUIET - LATE if x[:2] != "q_"} <= {"buf_get", "buf_put"}
@@ -479,6 +479,11 @@ class Function:
             for n in resume.whole(resume.before(i.at.stmt, c) or ()):       # what may have been changed by it
                 if id(n) in L.kept and not any(n is x for c, _ in done.values() for x in ast.walk(c)):
                     done[id(n)] = n, L.kept[id(n)]
+        for n in resume.sides(i.node) if call and i.node is not None else ():            # (if the method returns NotImplemented: see resume.Other)
+            if not isinstance(n, (ast.Name, ast.Constant)) and id(n) not in done:
+                if id(n) not in L.kept:
+                    return None
+                done[id(n)] = n, L.kept[id(n)]
         while need := [calls for calls, k in gone if (c := outer(calls)) is None or id(c) not in done if any(x in k for _, x in done.values())]:         # what they are a part of has to do
             for calls in need:
                 c = outer(calls)

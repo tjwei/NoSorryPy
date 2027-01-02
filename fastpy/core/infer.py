@@ -747,6 +747,10 @@ class Infer:
                 out.add(FROM_CHECK.get(r, "?") if type(r) is str else "?")
             elif k == "extern":
                 r = EXTERN[f[1]][f[2]]
+                if f[1] == "heapq" and len(args) == 2:
+                    for x in args[0]:
+                        if kind(x) == "list":
+                            self.flow(x.find().items[0], args[1])
                 if r == "array":
                     a = e.args[0] if e.args else None
                     out |= {self.array(a.value)} if isinstance(a, ast.Constant) else self.dunno(e, "array")
